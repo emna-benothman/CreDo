@@ -19,3 +19,26 @@ Chaque source ci-dessous a été vérifiée directement sur sa page/API source l
 Aucun corpus public vérifié ne couvre le **vocabulaire financier tunisien** (« millimes », « dinars », « khamsin », « mitine », « tlet miya w khamsin », « STEG », « SONEDE », « ab3ath », « 3ayyet », noms tunisiens, hésitations/auto-corrections sur les montants). Les corpus généraux (`TunSwitch`, `LinTO`) servent au **socle acoustique derja/français**, tandis que la collecte B2 fournit les données cibles du domaine wallet (et constitue le seul jeu de test représentatif).
 
 > **Note environnement** : Aucun corpus n'a été téléchargé dans cet environnement car aucun entraînement n'est lancé ici (Règle R5 : pas d'entraînement sans >= 10 h collectées/autorisées et GPU >= 24 Go).
+
+## Import TunSwitch dans le pipeline (`ml/import_tunswitch.py`)
+1. Télécharger depuis la page officielle https://zenodo.org/records/8370566 : `TunSwitchCS.zip` (1,6 Go), `TunSwitchTO.zip` (92 Mo),
+   `test_wavs.zip` (284 Mo). `weakly_labeled_tn.zip` (16 Go) est exclu ici : il relève du pseudo-étiquetage (`augment.py`).
+2. `python ml/import_tunswitch.py --zips-dir ml/data/downloads/tunswitch --out-dir ml/data/external/tunswitch`
+   - vérifie les MD5 publiés par Zenodo, extrait en sécurité (WAV/CSV seulement), applique les contrôles audio de `prepare_data.py` ;
+   - **train officiel** → `manifest_train.csv` en `source="external"` : toujours en entraînement, jamais dans la validation ou le test CreDo ;
+   - **dev/test officiels** → `benchmark_dev.jsonl` / `benchmark_test.jsonl` : évaluation externe uniquement (jamais entraîné) ;
+   - écrit `import_report.json` (heures, rejets par motif, conversions par type) et `ATTRIBUTION.md` (obligation CC-BY) ;
+   - retire du train toute phrase identique à une phrase du dev/test officiel.
+   - **Formats réels de l'archive** : les `.wav` de `TunSwitchTO` sont en fait du **WebM/Opus**. `TunSwitchCS` mélange
+     PCM16 16 kHz, float32 16 kHz et PCM16 stéréo 44,1 kHz. `test_wavs` contient aussi du 48 kHz.
+     Tout est ramené en **PCM16 mono 16 kHz** dans `converted/` :
+     - le flottant 16 kHz est converti en stdlib ;
+     - le reste passe par **PyAV** (FFmpeg embarqué, `pip install av numpy`).
+     Sans PyAV, ces fichiers sont rejetés et comptés, jamais convertis en silence.
+   - Les durées de la colonne `duration` de `TunSwitchTO` sont parfois fausses (≈ 1 s pour des clips de 3 à 6 s, en-têtes
+     WebM) : seule la durée décodée fait foi.
+   - Résultat de l'import du 2026-12-05 : train 7 327 clips / **10,87 h** ; dev 229 / 0,34 h ; test 599 / 0,78 h.
+     Recouvrement test↔train : 0 audio, 0 texte. Rejets : 109 fichiers introuvables ou ambigus, 9 hors durée, 5 silencieux.
+3. Combiner avec la collecte CreDo : `python ml/prepare_data.py --manifest <collecte.csv> ml/data/external/tunswitch/manifest_train.csv --out-dir ml/data/prepared`
+4. Le seuil R5 (≥ 10 h) compte la parole humaine réelle **autorisée** : `real` (collecte CreDo) et `external` (corpus sous licence vérifiée).
+   Les données `synthetic`, `pseudo` et `augmented` ne comptent jamais.

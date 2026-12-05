@@ -204,57 +204,74 @@ def check_leakage(
             if t in other_set:
                 errors.append(f"Fuite phrase identique dans {split_name} ({r['recording_id']}): '{t}'")
                 continue
+            if len(t) < 8:
+                continue
             for ot in other_texts:
-                if len(t) >= 8 and similarity(t, ot) >= near_dup_threshold:
+                # Bornes supérieures exactes du ratio difflib (2*min/(la+lb), puis quick_ratio) avant le calcul complet :
+                # indispensable quand le train contient des dizaines de milliers de phrases externes.
+                if 2.0 * min(len(t), len(ot)) / (len(t) + len(ot)) < near_dup_threshold:
+                    continue
+                sm = difflib.SequenceMatcher(None, t, ot)
+                if sm.quick_ratio() < near_dup_threshold:
+                    continue
+                if similarity(t, ot) >= near_dup_threshold:
                     errors.append(f"Quasi-doublon ({similarity(t, ot):.2f}) dans {split_name}: '{t}' ~ '{ot}'")
                     break
     return errors
 
 
+def _iter_manifest_rows(manifests: list[Path]):
+    for manifest_csv in manifests:
+        with open(manifest_csv, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                yield manifest_csv.parent, row
+
+
 def prepare_dataset(
-    manifest_csv: Path,
+    manifest_csv: Path | list[Path],
     out_dir: Path,
     seed: int = 42,
     near_dup_threshold: float = 0.90,
 ) -> dict[str, Any]:
-    base_dir = manifest_csv.parent
+    """Accepte un ou plusieurs manifestes (ex. collecte CreDo + ml/data/external/tunswitch/manifest_train.csv).
+    Les lignes source != "real" (external, synthetic, pseudo, augmented) vont TOUJOURS en train."""
+    manifests = manifest_csv if isinstance(manifest_csv, list) else [manifest_csv]
     rows: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     seen_hashes: set[str] = set()
 
-    with open(manifest_csv, newline="", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            rec_id = (row.get("recording_id") or "").strip()
-            spk_id = (row.get("speaker_id") or "").strip()
-            wav_rel = (row.get("wav_path") or row.get("wav_filename") or "").strip()
-            raw_text = (row.get("transcript") or row.get("transcript_romanized") or "").strip()
-            source = (row.get("source") or "real").strip() or "real"
-            if not rec_id or not spk_id or not wav_rel or not raw_text:
-                raise ValueError(f"Champ obligatoire manquant dans manifeste: {row}")
-            if rec_id in seen_ids:
-                raise ValueError(f"Doublon recording_id: {rec_id}")
-            seen_ids.add(rec_id)
+    for base_dir, row in _iter_manifest_rows(manifests):
+        rec_id = (row.get("recording_id") or "").strip()
+        spk_id = (row.get("speaker_id") or "").strip()
+        wav_rel = (row.get("wav_path") or row.get("wav_filename") or "").strip()
+        raw_text = (row.get("transcript") or row.get("transcript_romanized") or "").strip()
+        source = (row.get("source") or "real").strip() or "real"
+        if not rec_id or not spk_id or not wav_rel or not raw_text:
+            raise ValueError(f"Champ obligatoire manquant dans manifeste: {row}")
+        if rec_id in seen_ids:
+            raise ValueError(f"Doublon recording_id: {rec_id}")
+        seen_ids.add(rec_id)
 
-            wav_path = Path(wav_rel) if Path(wav_rel).is_absolute() else (base_dir / wav_rel)
-            audio_meta = inspect_wav(wav_path)
-            if audio_meta["audio_sha256"] in seen_hashes:
-                raise ValueError(f"Doublon audio SHA-256 détecté pour {rec_id} ({wav_path})")
-            seen_hashes.add(audio_meta["audio_sha256"])
+        wav_path = Path(wav_rel) if Path(wav_rel).is_absolute() else (base_dir / wav_rel)
+        audio_meta = inspect_wav(wav_path)
+        if audio_meta["audio_sha256"] in seen_hashes:
+            raise ValueError(f"Doublon audio SHA-256 détecté pour {rec_id} ({wav_path})")
+        seen_hashes.add(audio_meta["audio_sha256"])
 
-            norm_text = normalize_transcript(raw_text)
-            if not norm_text:
-                raise ValueError(f"Transcription vide après normalisation pour {rec_id}")
+        norm_text = normalize_transcript(raw_text)
+        if not norm_text:
+            raise ValueError(f"Transcription vide après normalisation pour {rec_id}")
 
-            rows.append({
-                **row,
-                "recording_id": rec_id,
-                "speaker_id": spk_id,
-                "wav_path": str(wav_path.resolve()),
-                "transcript_raw": raw_text,
-                "transcript_norm": norm_text,
-                "source": source,
-                **audio_meta,
-            })
+        rows.append({
+            **row,
+            "recording_id": rec_id,
+            "speaker_id": spk_id,
+            "wav_path": str(wav_path.resolve()),
+            "transcript_raw": raw_text,
+            "transcript_norm": norm_text,
+            "source": source,
+            **audio_meta,
+        })
 
     train, val, test = split_by_speaker(rows, seed=seed)
     leak_errors = check_leakage(train, val, test, near_dup_threshold=near_dup_threshold)
@@ -281,12 +298,12 @@ def prepare_dataset(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Prépare les splits train/val/test pour Whisper STT.")
-    ap.add_argument("--manifest", type=Path, required=True, help="CSV d'entrée")
+    ap.add_argument("--manifest", type=Path, required=True, nargs="+", help="CSV d'entrée (un ou plusieurs)")
     ap.add_argument("--out-dir", type=Path, required=True, help="Dossier de sortie JSONL")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--near-dup-threshold", type=float, default=0.90)
     args = ap.parse_args()
-    summary = prepare_dataset(args.manifest, args.out_dir, seed=args.seed, near_dup_threshold=args.near_dup_threshold)
+    summary = prepare_dataset(list(args.manifest), args.out_dir, seed=args.seed, near_dup_threshold=args.near_dup_threshold)
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 

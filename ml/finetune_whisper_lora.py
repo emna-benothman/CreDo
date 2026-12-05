@@ -20,7 +20,10 @@ def count_real_hours(jsonl_path: Path) -> float:
         if not line.strip():
             continue
         row = json.loads(line)
-        if row.get("source", "real") == "real":
+        # Parole humaine réelle et transcrite par des humains, dont la licence autorise l'usage :
+        # collecte CreDo ("real") et corpus externes sous licence vérifiée ("external", ex. TunSwitch CC-BY-4.0).
+        # Jamais : synthetic, pseudo, augmented.
+        if row.get("source", "real") in ("real", "external"):
             total_sec += float(row.get("duration_sec", 0.0))
     return total_sec / 3600.0
 
