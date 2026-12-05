@@ -236,4 +236,30 @@ describe("HTTP /operations/:id/confirm", () => {
     expect((await app.inject({ method: "POST", url, headers: { authorization: `Bearer ${tok}`, "x-dev-pin": "", "idempotency-key": "key-f2-0002" } })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url, headers: { authorization: `Bearer ${tok}`, "x-dev-pin": ["4321", "4321"] as any, "idempotency-key": "key-f2-0003" } })).statusCode).toBe(403);
   });
+
+  it("F4: erreur interne 5xx ne fuit pas dans la réponse HTTP et 4xx reste sans détails internes", async () => {
+    const leakyRepo = Object.create(repo) as MemoryRepo;
+    leakyRepo.confirmPending = async () => {
+      throw new Error("DB_PASSWORD=supersecret connection refused 10.0.0.5");
+    };
+    const app = await buildApp({ repo: leakyRepo, sessionSecret: secret, deviceAuth: new DevPinDeviceAuth("4321"), devLoginUsers: [U] });
+    const tok = signToken(U, secret);
+    const res500 = await app.inject({
+      method: "POST",
+      url: "/operations/op_1/confirm",
+      headers: { authorization: `Bearer ${tok}`, "x-dev-pin": "4321", "idempotency-key": "key-f4-0001" },
+    });
+    expect(res500.statusCode).toBe(500);
+    expect(res500.json()).toEqual({ error: "internal_error" });
+    expect(res500.body).not.toContain("DB_PASSWORD");
+
+    const res400 = await app.inject({
+      method: "POST",
+      url: "/dev/login",
+      headers: { "content-type": "application/json" },
+      payload: "{not-json",
+    });
+    expect(res400.statusCode).toBe(400);
+    expect(res400.body).not.toContain("Expected property name");
+  });
 });

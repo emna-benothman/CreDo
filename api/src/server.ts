@@ -20,6 +20,15 @@ export async function buildApp(deps: AppDeps) {
   const app = Fastify({ logger: false, bodyLimit: 64 * 1024 });
   await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
 
+  app.setErrorHandler((err: any, _req, reply) => {
+    const status = typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+    if (status >= 500) {
+      console.error("http internal error:", err?.message ?? err);
+      return reply.code(status).send({ error: "internal_error" });
+    }
+    return reply.code(status).send({ error: status === 429 ? "rate_limited" : "bad_request" });
+  });
+
   app.addHook("onSend", async (_req, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
