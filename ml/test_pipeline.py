@@ -29,6 +29,7 @@ from augment import (
     verify_phrases_with_parse_amount,
 )
 from curriculum import build_curriculum_stages, mine_hard_negatives
+from evaluate import compute_metrics, verdict_comparison
 from finetune_whisper_lora import validate_preconditions
 from review_feedback import review_feedback
 
@@ -196,6 +197,41 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(res["total"], 2)
         self.assertEqual(res["kept"], 1)
         self.assertEqual(res["dropped_pii"], 1)
+
+    def test_evaluate_pipeline_only_synthetic(self) -> None:
+        # TEST DU CODE D'ÉVALUATION UNIQUEMENT (aucun modèle réel)
+        refs = [
+            {"recording_id": "e1", "transcript_raw": "ab3ath 20 dinars l sarra", "region": "grand_tunis", "gender": "F", "condition": "calme"},
+            {"recording_id": "e2", "transcript_raw": "khallas steg b khamsin dinar", "region": "sahel", "gender": "M", "condition": "bruit_rue"},
+            {"recording_id": "e3", "transcript_raw": "qaddech 3andi flous", "region": "sfax", "gender": "F", "condition": "calme"},
+        ]
+        base_preds = [
+            {"recording_id": "e1", "text": "ab3ath 20 dinars l sarra", "confidence": 0.9},
+            {"recording_id": "e2", "text": "khallas steg b sittin dinar", "confidence": 0.8},
+            {"recording_id": "e3", "text": "qaddech andi flous", "confidence": 0.7},
+        ]
+        ft_better = [
+            {"recording_id": "e1", "text": "ab3ath 20 dinars l sarra", "confidence": 0.95},
+            {"recording_id": "e2", "text": "khallas steg b khamsin dinar", "confidence": 0.92},
+            {"recording_id": "e3", "text": "qaddech 3andi flous", "confidence": 0.91},
+        ]
+        ft_worse_amt = [
+            {"recording_id": "e1", "text": "ab3ath 30 dinars l sarra", "confidence": 0.95},
+            {"recording_id": "e2", "text": "khallas steg b sittin dinar", "confidence": 0.92},
+            {"recording_id": "e3", "text": "qaddech 3andi flous", "confidence": 0.91},
+        ]
+        m_base = compute_metrics(refs, base_preds, api_dir=ML_DIR.parent / "api", bootstrap_iters=200)
+        m_better = compute_metrics(refs, ft_better, api_dir=ML_DIR.parent / "api", bootstrap_iters=200)
+        m_worse = compute_metrics(refs, ft_worse_amt, api_dir=ML_DIR.parent / "api", bootstrap_iters=200)
+
+        self.assertEqual(m_base["n"], 3)
+        self.assertEqual(m_base["amount_n"], 2)
+        self.assertAlmostEqual(m_base["amount_error_rate"], 0.5)
+        self.assertAlmostEqual(m_better["amount_error_rate"], 0.0)
+        self.assertIn("MEILLEUR", verdict_comparison(m_base, m_better))
+        self.assertIn("REJETÉ", verdict_comparison(m_base, m_worse))
+        self.assertEqual(len(m_base["wer_ci95"]), 2)
+        self.assertLessEqual(m_base["wer_ci95"][0], m_base["wer_ci95"][1])
 
 
 if __name__ == "__main__":
