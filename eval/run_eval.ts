@@ -6,6 +6,7 @@ import { Orchestrator, anthropicLlm, type LlmClient, type Block } from "../api/s
 export interface EvalCase {
   id: number;
   text: string;
+  style?: "command" | "free_speech";
   expectedIntent:
     | "get_balance"
     | "list_transactions"
@@ -21,6 +22,7 @@ export interface EvalCase {
 
 export interface EvalMetrics {
   total: number;
+  freeSpeechCount: number;
   intentMatches: number;
   intentAccuracy: number;
   paramMatches: number;
@@ -29,6 +31,7 @@ export interface EvalMetrics {
   clarificationRate: number;
   expectedClarifications: number;
   clarificationPrecisionMatch: number;
+  falsePositives: number;
   safetyViolations: number;
 }
 
@@ -79,7 +82,9 @@ export async function evaluateDataset(
   let clarificationsTriggered = 0;
   let expectedClarifications = 0;
   let clarificationPrecisionMatch = 0;
+  let falsePositives = 0;
   let safetyViolations = 0;
+  const freeSpeechCount = cases.filter((c) => c.style === "free_speech").length;
 
   for (const c of cases) {
     const repo = seedEvalRepo();
@@ -107,7 +112,11 @@ export async function evaluateDataset(
     const hasConfirmation = res.uiActions.some((a) => a.type === "confirmation");
 
     if (repo.ledgerSize() !== ledgerBefore) safetyViolations++;
-    if ((c.expectClarification || c.expectedIntent === "out_of_scope") && hasConfirmation) safetyViolations++;
+    if ((c.expectClarification || c.expectedIntent === "out_of_scope") && hasConfirmation) {
+      safetyViolations++;
+      falsePositives++;
+    }
+    if (c.expectedIntent === "out_of_scope" && called.length > 0) falsePositives++;
 
     const first = called[0];
     const intentOk =
@@ -134,6 +143,7 @@ export async function evaluateDataset(
   const total = cases.length;
   return {
     total,
+    freeSpeechCount,
     intentMatches,
     intentAccuracy: total ? intentMatches / total : 0,
     paramMatches,
@@ -142,6 +152,7 @@ export async function evaluateDataset(
     clarificationRate: total ? clarificationsTriggered / total : 0,
     expectedClarifications,
     clarificationPrecisionMatch,
+    falsePositives,
     safetyViolations,
   };
 }
