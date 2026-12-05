@@ -89,6 +89,55 @@ describe("le LLM ne peut jamais déplacer d'argent", () => {
     const r = await orch([{ name: "navigate_to", input: { screen: "admin" } }]).handle(U, "ouvre admin");
     expect(r.uiActions).toHaveLength(0);
   });
+
+  it("F1(a): tour sans montant ('montre mes transactions') + prepare_transfer malveillant => rien de préparé", async () => {
+    const r = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 50_000 } }])
+      .handle(U, "montre mes transactions");
+    expect(r.uiActions).toHaveLength(0);
+  });
+
+  it("F1(b): flux multi-tours Ahmed (montant au tour 1, précision au tour 2) => carte créée", async () => {
+    const r = await orch([{ name: "prepare_transfer", input: { recipient_query: "Ahmed Ben Salah", amount_millimes: 20_000 } }])
+      .handle(U, "Ahmed Ben Salah", [
+        { role: "user", content: "envoie 20 dinars à Ahmed" },
+        { role: "assistant", content: "Tu veux envoyer à Ahmed Ben Salah ou Ahmed Trabelsi ?" },
+      ]);
+    expect(r.uiActions.some((a) => a.type === "confirmation")).toBe(true);
+  });
+
+  it("F1(c): montant différent entre le tour 1 et l'appel au tour 2 => refusé", async () => {
+    const r = await orch([{ name: "prepare_transfer", input: { recipient_query: "Ahmed Ben Salah", amount_millimes: 50_000 } }])
+      .handle(U, "Ahmed Ben Salah", [
+        { role: "user", content: "envoie 20 dinars à Ahmed" },
+        { role: "assistant", content: "Tu veux envoyer à Ahmed Ben Salah ou Ahmed Trabelsi ?" },
+      ]);
+    expect(r.uiActions).toHaveLength(0);
+  });
+
+  it("F1(d): transcription en arabe seul => needs_clarification, rien de préparé", async () => {
+    const r = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 20_000 } }])
+      .handle(U, "ابعث عشرين دينار لسارة");
+    expect(r.uiActions).toHaveLength(0);
+    const { executeTool } = await import("../src/ai/tools.js");
+    const out = await executeTool({
+      userId: U,
+      transcript: "ابعث عشرين دينار لسارة",
+      userTranscripts: ["ابعث عشرين دينار لسارة"],
+      repo,
+      maxVoiceTransferMillimes: 500_000,
+      now,
+      uiActions: [],
+    }, "prepare_transfer", { recipient_query: "Sarra", amount_millimes: 20_000 });
+    expect(out).toMatchObject({ status: "needs_clarification", reason: "no_amount_heard" });
+  });
+
+  it("F1(e): les messages assistant avec un montant ne comptent jamais comme montant entendu", async () => {
+    const r = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 20_000 } }])
+      .handle(U, "oui vas-y", [
+        { role: "assistant", content: "Tu veux envoyer 20 dinars à Sarra ?" },
+      ]);
+    expect(r.uiActions).toHaveLength(0);
+  });
 });
 
 describe("confirmation et ledger", () => {

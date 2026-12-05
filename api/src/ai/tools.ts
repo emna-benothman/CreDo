@@ -10,6 +10,7 @@ export type UiAction =
 export interface ToolContext {
   userId: string;            // vient de la SESSION authentifiée, jamais du modèle
   transcript: string;        // dernière phrase de l'utilisateur (donnée non fiable)
+  userTranscripts?: string[]; // jusqu'à 3 derniers messages UTILISATEUR bruts (le courant inclus)
   repo: Repo;
   maxVoiceTransferMillimes: number;
   now: () => number;
@@ -76,13 +77,23 @@ async function prepareTransfer(ctx: ToolContext, recipientQuery: string, amount:
     return { status: "refused", reason: "amount_out_of_voice_range",
       max_millimes: ctx.maxVoiceTransferMillimes, hint: "Proposer d'utiliser l'écran de transfert classique." };
 
-  // Contre-vérification déterministe du montant contre ce que l'utilisateur a réellement dit.
-  const heard = parseAmount(ctx.transcript);
-  if (heard.status === "ambiguous")
-    return { status: "needs_clarification", reason: `amount_${heard.reason}`, hint: "Redemander le montant exact, en dinars." };
-  if (heard.status === "ok" && heard.millimes !== amount)
+  // Contre-vérification déterministe du montant sur les 3 derniers messages utilisateur (courant inclus).
+  const userMessages = (ctx.userTranscripts?.length ? ctx.userTranscripts : [ctx.transcript]).slice(-3);
+  const okAmounts: number[] = [];
+  for (const msg of userMessages) {
+    const heard = parseAmount(msg);
+    if (heard.status === "ambiguous")
+      return { status: "needs_clarification", reason: `amount_${heard.reason}`, hint: "Redemander le montant exact, en dinars." };
+    if (heard.status === "ok") okAmounts.push(heard.millimes);
+  }
+  if (okAmounts.length === 0)
+    return { status: "needs_clarification", reason: "no_amount_heard", hint: "Redemander le montant exact, en dinars." };
+  const uniqueAmounts = new Set(okAmounts);
+  if (uniqueAmounts.size > 1)
+    return { status: "needs_clarification", reason: "amount_multiple_in_history", hint: "Redemander le montant exact, en dinars." };
+  if (okAmounts[0] !== amount)
     return { status: "needs_clarification", reason: "amount_mismatch_with_transcript",
-      heard_amount: formatDT(heard.millimes), hint: "Demander à l'utilisateur de confirmer le montant." };
+      heard_amount: formatDT(okAmounts[0]!), hint: "Demander à l'utilisateur de confirmer le montant." };
 
   const contacts = await ctx.repo.findContacts(ctx.userId, recipientQuery);
   if (contacts.length === 0) return { status: "recipient_not_found" };

@@ -34,8 +34,12 @@ export class Orchestrator {
   constructor(private llm: LlmClient, private repo: Repo, private opts: OrchestratorOpts) {}
 
   async handle(userId: string, transcript: string, history: HistoryItem[] = []): Promise<TurnResult> {
+    const userTranscripts = [
+      ...history.filter((h) => h.role === "user").map((h) => h.content),
+      transcript,
+    ].slice(-3);
     const ctx: ToolContext = {
-      userId, transcript, repo: this.repo, maxVoiceTransferMillimes: this.opts.maxVoiceTransferMillimes,
+      userId, transcript, userTranscripts, repo: this.repo, maxVoiceTransferMillimes: this.opts.maxVoiceTransferMillimes,
       now: this.opts.now ?? Date.now, uiActions: [],
     };
     // L'historique ne contient que du texte (jamais de blocs d'outils) : pas d'appariement cassé.

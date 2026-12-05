@@ -17,7 +17,7 @@ Essaie : « Combien il me reste ? », « Envoie 20 dinars à Sarra », « Envoie
 Le champ texte permet de tester sans micro. PIN de confirmation de dev : `1234`.
 
 ## Ce qui est fait et testé (automatiquement)
-- `normalizeAmounts` (`domain/amounts.ts`) : chiffres, français en lettres, derja romanisé ; ambigu => redemande. 40 tests.
+- `normalizeAmounts` (`domain/amounts.ts`) : chiffres, français en lettres, derja romanisé ; ambigu => redemande. Limite connue : l'alphabet arabe seul n'est pas géré par `parseAmount` (renvoie `none`, donc `prepare_transfer` demande une clarification en chiffres ou en derja romanisé/français par sécurité). 40+ tests.
 - Garde-fous de l'orchestrateur : outil inexistant, `userId` injecté, montant LLM ≠ montant entendu, « mille dinars », deux « Ahmed »,
   plafond vocal, solde insuffisant, écran hors liste blanche. Aucune écriture au ledger sans `/confirm`.
 - Ledger en partie double, idempotence, expiration, confirmations concurrentes, isolation entre utilisateurs, jetons HMAC.
