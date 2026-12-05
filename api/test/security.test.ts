@@ -184,6 +184,32 @@ describe("confirmation et ledger", () => {
     await repo.devSpend(U, 50_000, "x", "autre", clock);
     expect(await repo.confirmPending(U, op.id, "key-12345678")).toEqual({ ok: false, reason: "insufficient_funds" });
   });
+
+  it("F5: createPending valide montant > 0 entier sûr et frais >= 0 entier sûr", async () => {
+    await expect(prepare(0)).rejects.toThrow();
+    await expect(prepare(-10_000)).rejects.toThrow();
+    await expect(prepare(12.5)).rejects.toThrow();
+    await expect(prepare(Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow();
+    await expect(repo.createPending({
+      userId: U, type: "TRANSFER", recipientId: "u_sarra", recipientName: "Sarra",
+      amountMillimes: 10_000, feeMillimes: -1, risk: "low", createdAt: clock, expiresAt: clock + 120_000,
+    })).rejects.toThrow();
+    await expect(repo.createPending({
+      userId: U, type: "TRANSFER", recipientId: "u_sarra", recipientName: "Sarra",
+      amountMillimes: 10_000, feeMillimes: 1.5, risk: "low", createdAt: clock, expiresAt: clock + 120_000,
+    })).rejects.toThrow();
+  });
+
+  it("F5: clés d'idempotence isolées par Map imbriquée (pas de collision avec ':')", async () => {
+    repo.devCredit("u:a", 50_000);
+    repo.devCredit("u", 50_000);
+    const op1 = await prepare(10_000, "u:a");
+    const op2 = await prepare(10_000, "u");
+    const r1 = await repo.confirmPending("u:a", op1.id, "b:12345678");
+    const r2 = await repo.confirmPending("u", op2.id, "a:b:12345678");
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+  });
 });
 
 describe("tokens", () => {
@@ -195,6 +221,14 @@ describe("tokens", () => {
     expect(verifyToken(t, "z".repeat(32), 1000)).toBeNull();
     expect(verifyToken(t, s, 61_000)).toBeNull();
     expect(verifyToken("n.importe.quoi", s)).toBeNull();
+  });
+
+  it("F5: verifyToken exige exactement 2 parties, sub non vide et longueur bornée", () => {
+    const s = "s".repeat(32);
+    const t = signToken(U, s, 60, 0);
+    expect(verifyToken(`${t}.extra`, s, 1000)).toBeNull();
+    expect(verifyToken(signToken("", s, 60, 0), s, 1000)).toBeNull();
+    expect(verifyToken(`${"a".repeat(2049)}.${"b".repeat(43)}`, s, 1000)).toBeNull();
   });
 });
 

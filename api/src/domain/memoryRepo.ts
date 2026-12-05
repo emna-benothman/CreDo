@@ -15,7 +15,7 @@ export class MemoryRepo implements Repo {
   private entries: Entry[] = [];
   private txs: TxRec[] = [];
   private pending = new Map<string, PendingOp>();
-  private idem = new Map<string, { opId: string; result: ConfirmResult }>();
+  private idem = new Map<string, Map<string, { opId: string; result: ConfirmResult }>>();
   private contacts = new Map<string, Contact[]>();
   private lock: Promise<unknown> = Promise.resolve();
   constructor(private now: () => number = Date.now) {}
@@ -88,6 +88,10 @@ export class MemoryRepo implements Repo {
   }
 
   async createPending(op: Omit<PendingOp, "id" | "status">) {
+    if (!Number.isSafeInteger(op.amountMillimes) || op.amountMillimes <= 0)
+      throw new Error("amountMillimes invalide");
+    if (!Number.isSafeInteger(op.feeMillimes) || op.feeMillimes < 0)
+      throw new Error("feeMillimes invalide");
     return this.exclusive(() => {
       for (const p of this.pending.values()) if (p.userId === op.userId && p.status === "pending") p.status = "cancelled";
       const full: PendingOp = { ...op, id: `op_${randomUUID()}`, status: "pending" };
@@ -111,8 +115,12 @@ export class MemoryRepo implements Repo {
 
   async confirmPending(userId: string, id: string, key: string): Promise<ConfirmResult> {
     return this.exclusive((): ConfirmResult => {
-      const k = `${userId}:${key}`;
-      const prior = this.idem.get(k);
+      let userIdem = this.idem.get(userId);
+      if (!userIdem) {
+        userIdem = new Map();
+        this.idem.set(userId, userIdem);
+      }
+      const prior = userIdem.get(key);
       if (prior) return prior.opId === id ? prior.result : { ok: false, reason: "idempotency_key_reuse" };
       const op = this.pending.get(id);
       if (!op || op.userId !== userId) return { ok: false, reason: "not_found" };
@@ -122,7 +130,7 @@ export class MemoryRepo implements Repo {
       const txId = this.post(userId, op.recipientId, userId, op.recipientName, op.amountMillimes, "transfert");
       op.status = "confirmed";
       const result: ConfirmResult = { ok: true, txId, newBalanceMillimes: this.bal(userId) };
-      this.idem.set(k, { opId: id, result });
+      userIdem.set(key, { opId: id, result });
       return result;
     });
   }
