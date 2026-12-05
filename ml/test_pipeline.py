@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""
+Tests du pipeline B3/B4 sur un mini jeu SYNTHÉTIQUE.
+AVERTISSEMENT : TEST DU PIPELINE UNIQUEMENT (aucune donnée vocale réelle ni WER réel).
+"""
+from __future__ import annotations
+
+import array
+import csv
+import json
+import math
+import shutil
+import sys
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+ML_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ML_DIR))
+
+from prepare_data import check_leakage, inspect_wav, normalize_transcript, prepare_dataset
+from augment import (
+    augment_train_jsonl,
+    build_source_report,
+    cap_synthetic_and_pseudo,
+    filter_pseudo_labels,
+    generate_financial_phrases,
+    verify_phrases_with_parse_amount,
+)
+
+SR = 16000
+
+
+def make_sine_wav(path: Path, freq: float, dur: float = 1.2, sr: int = SR, ch: int = 1, amp: float = 0.25) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = int(dur * sr)
+    pcm = array.array("h")
+    for i in range(n):
+        v = int(round(amp * 32767.0 * math.sin(2.0 * math.pi * freq * i / sr)))
+        for _ in range(ch):
+            pcm.append(v)
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(ch)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+
+
+class PipelineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="credo_ml_pipe_"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_normalization_canonical(self) -> None:
+        self.assertEqual(normalize_transcript("Ab3ath zouj dinnar wa 3achra!"), "ab3ath zouz dinar w achra")
+        self.assertEqual(normalize_transcript("خَمْسِينْ دِينَار"), "خمسين دينار")
+        self.assertEqual(normalize_transcript("12,500 DT."), "12,500 dt")
+
+    def test_prepare_and_augment_synthetic_pipeline_only(self) -> None:
+        # Mini jeu SYNTHÉTIQUE — TEST DU PIPELINE UNIQUEMENT
+        phrases = [
+            ("spk_01", "ab3ath zouz dinar l sarra"),
+            ("spk_02", "qaddech 3andi flous tawa"),
+            ("spk_03", "khallas fatouret steg b khamsin dinar"),
+            ("spk_04", "warini ekher les transactions mte3i"),
+            ("spk_05", "nheb nkhallas sonede b tlatin dinar"),
+            ("spk_06", "7el el historique billehi"),
+            ("spk_07", "batalt elgh el virement"),
+            ("spk_08", "3andi qaddech fi compte credo"),
+            ("spk_09", "envoie mitine dinar a yasmine"),
+            ("spk_10", "ouvre mes objectifs d epargne"),
+        ]
+        manifest = self.tmp / "manifest.csv"
+        with open(manifest, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["recording_id", "speaker_id", "wav_path", "transcript", "source", "note"])
+            for i, (spk, txt) in enumerate(phrases):
+                wav = self.tmp / "wav" / f"rec_{i}.wav"
+                make_sine_wav(wav, freq=220 + i * 35, dur=1.0)
+                w.writerow([f"R{i:03d}", spk, str(wav), txt, "real", "TEST DU PIPELINE UNIQUEMENT"])
+
+        prep_dir = self.tmp / "prepared"
+        summary = prepare_dataset(manifest, prep_dir, seed=42)
+        self.assertEqual(sum(v["count"] for v in summary["splits"].values()), 10)
+        self.assertEqual(summary["splits"]["val"]["sources"], {"real": summary["splits"]["val"]["count"]})
+        self.assertEqual(summary["splits"]["test"]["sources"], {"real": summary["splits"]["test"]["count"]})
+
+        # Augmentation sur train uniquement
+        aug_dir = self.tmp / "aug"
+        rep = augment_train_jsonl(prep_dir / "train.jsonl", aug_dir, copies_per_sample=2, seed=42)
+        self.assertGreater(rep["by_source"]["augmented"]["count"], 0)
+        self.assertTrue(rep["caps_ok"])
+
+        # Vérifie que augment_train_jsonl refuse val/test
+        with self.assertRaises(ValueError):
+            augment_train_jsonl(prep_dir / "test.jsonl", aug_dir)
+        with self.assertRaises(ValueError):
+            augment_train_jsonl(prep_dir / "val.jsonl", aug_dir)
+
+    def test_audio_quality_gates(self) -> None:
+        silent = self.tmp / "silent.wav"
+        make_sine_wav(silent, freq=440, amp=0.0)
+        with self.assertRaises(ValueError):
+            inspect_wav(silent)
+
+        stereo = self.tmp / "stereo.wav"
+        make_sine_wav(stereo, freq=440, ch=2)
+        with self.assertRaises(ValueError):
+            inspect_wav(stereo)
+
+        bad_sr = self.tmp / "8k.wav"
+        make_sine_wav(bad_sr, freq=440, sr=8000)
+        with self.assertRaises(ValueError):
+            inspect_wav(bad_sr)
+
+    def test_anti_leakage_blocks_speaker_and_near_duplicates(self) -> None:
+        base = {"recording_id": "1", "speaker_id": "s1", "audio_sha256": "h1", "transcript_norm": "ab3ath 3echrin dinar l sarra", "source": "real"}
+        # Fuite locuteur
+        errs = check_leakage([base], [], [{**base, "recording_id": "2", "audio_sha256": "h2", "transcript_norm": "autre phrase"}])
+        self.assertTrue(any("locuteur" in e for e in errs))
+        # Quasi-doublon
+        errs2 = check_leakage([base], [], [{**base, "recording_id": "2", "speaker_id": "s2", "audio_sha256": "h2", "transcript_norm": "ab3ath 3echrin dinar l sara"}])
+        self.assertTrue(any("Quasi-doublon" in e or "identique" in e for e in errs2))
+        # Synthétique en test
+        errs3 = check_leakage([base], [], [{**base, "recording_id": "2", "speaker_id": "s2", "audio_sha256": "h2", "transcript_norm": "autre phrase completement", "source": "synthetic"}])
+        self.assertTrue(any("non-réelle" in e for e in errs3))
+
+    def test_synthetic_pseudo_caps_and_phrase_verification(self) -> None:
+        phrases = generate_financial_phrases(limit=24)
+        verified = verify_phrases_with_parse_amount(phrases, ML_DIR.parent / "api")
+        self.assertEqual(len(verified), len(phrases))
+
+        real_rows = [{"recording_id": f"r{i}", "duration_sec": 10.0, "source": "real"} for i in range(10)]
+        syn_rows = [{"recording_id": f"s{i}", "duration_sec": 10.0, "source": "synthetic"} for i in range(10)]
+        pseudo_rows = [{"recording_id": f"p{i}", "duration_sec": 10.0, "source": "pseudo"} for i in range(10)]
+        capped = cap_synthetic_and_pseudo(real_rows, syn_rows, pseudo_rows, max_synthetic_ratio=0.30, max_pseudo_ratio=0.20)
+        rep = build_source_report(capped)
+        self.assertTrue(rep["caps_ok"])
+        self.assertLessEqual(rep["by_source"]["synthetic"]["share_pct"], 30.0)
+        self.assertLessEqual(rep["by_source"]["pseudo"]["share_pct"], 20.0)
+
+        kept = filter_pseudo_labels([
+            {"recording_id": "a", "primary_text": "envoie 20 dinars", "primary_conf": 0.92, "secondary_text": "envoie 20 dinars", "duration_sec": 2.0, "wav_path": "x.wav"},
+            {"recording_id": "b", "primary_text": "envoie 20 dinars", "primary_conf": 0.60, "secondary_text": "envoie 20 dinars", "duration_sec": 2.0, "wav_path": "y.wav"},
+            {"recording_id": "c", "primary_text": "envoie 20 dinars", "primary_conf": 0.95, "secondary_text": "envoie 30 dinars", "duration_sec": 2.0, "wav_path": "z.wav"},
+            {"recording_id": "d", "primary_text": "ab3ath zouz dinar l sarra", "primary_conf": 0.95, "secondary_text": "ab3ath thletha dinar l sarra", "duration_sec": 2.0, "wav_path": "w.wav"},
+        ], api_dir=ML_DIR.parent / "api")
+        self.assertEqual([k["recording_id"] for k in kept], ["a"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
