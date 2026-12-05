@@ -28,6 +28,8 @@ from augment import (
     generate_financial_phrases,
     verify_phrases_with_parse_amount,
 )
+from curriculum import build_curriculum_stages, mine_hard_negatives
+from finetune_whisper_lora import validate_preconditions
 
 SR = 16000
 
@@ -151,6 +153,36 @@ class PipelineTests(unittest.TestCase):
             {"recording_id": "d", "primary_text": "ab3ath zouz dinar l sarra", "primary_conf": 0.95, "secondary_text": "ab3ath thletha dinar l sarra", "duration_sec": 2.0, "wav_path": "w.wav"},
         ], api_dir=ML_DIR.parent / "api")
         self.assertEqual([k["recording_id"] for k in kept], ["a"])
+
+    def test_curriculum_and_r5_min_hours_guard(self) -> None:
+        tr = self.tmp / "train.jsonl"
+        val = self.tmp / "val.jsonl"
+        tr.write_text(
+            json.dumps({"recording_id": "1", "duration_sec": 3.0, "source": "real", "condition": "calme", "mode": "read"}) + "\n"
+            + json.dumps({"recording_id": "2", "duration_sec": 8.0, "source": "real", "condition": "bruit_rue", "mode": "free"}) + "\n",
+            encoding="utf-8",
+        )
+        val.write_text(json.dumps({"recording_id": "v1", "duration_sec": 3.0, "source": "real"}) + "\n", encoding="utf-8")
+
+        stages = build_curriculum_stages(tr, self.tmp / "curr", stage1_max_dur=6.0)
+        self.assertEqual(stages["stage1_count"], 1)
+        self.assertEqual(stages["stage2_count"], 2)
+
+        val_det = self.tmp / "val_details.jsonl"
+        val_det.write_text(
+            json.dumps({"recording_id": "1", "wer": 0.5, "amount_error": True}) + "\n"
+            + json.dumps({"recording_id": "2", "wer": 0.0, "amount_error": False}) + "\n",
+            encoding="utf-8",
+        )
+        hn = mine_hard_negatives(val_det, tr, self.tmp / "train_hn.jsonl", top_pct=0.5, oversample_factor=3)
+        self.assertEqual(hn["oversampled_added"], 2)
+
+        with self.assertRaises(ValueError):
+            mine_hard_negatives(self.tmp / "test_details.jsonl", tr, self.tmp / "bad.jsonl")
+
+        cfg = json.loads((ML_DIR / "config/whisper_lora.json").read_text(encoding="utf-8"))
+        with self.assertRaises(SystemExit):
+            validate_preconditions(tr, val, cfg, allow_dry_run=True)
 
 
 if __name__ == "__main__":

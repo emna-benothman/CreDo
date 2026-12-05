@@ -1,0 +1,43 @@
+{
+  "seed": 42,
+  "model_name_or_path": "openai/whisper-large-v3",
+  "alternative_model": "openai/whisper-large-v3-turbo",
+  "language": "ar",
+  "task": "transcribe",
+  "min_real_hours": 10.0,
+  "training_mode": "lora",
+  "lora": {
+    "r": 32,
+    "lora_alpha": 64,
+    "lora_dropout": 0.05,
+    "target_modules": ["q_proj", "k_proj", "v_proj", "out_proj", "fc1", "fc2"]
+  },
+  "specaugment": {
+    "apply_spec_augment": true,
+    "mask_time_prob": 0.05,
+    "mask_time_length": 10,
+    "mask_feature_prob": 0.04,
+    "mask_feature_length": 10
+  },
+  "training": {
+    "per_device_train_batch_size": 8,
+    "per_device_eval_batch_size": 8,
+    "gradient_accumulation_steps": 2,
+    "learning_rate_lora": 1e-4,
+    "learning_rate_full": 1e-5,
+    "warmup_steps": 300,
+    "max_steps": 4000,
+    "eval_steps": 250,
+    "save_steps": 250,
+    "early_stopping_patience": 4,
+    "fp16": true,
+    "bf16": false,
+    "gradient_checkpointing": true
+  },
+  "curriculum": {
+    "stage1_max_duration_sec": 6.0,
+    "stage1_fraction_steps": 0.35,
+    "hard_negative_top_pct": 0.10,
+    "hard_negative_oversample_factor": 3
+  }
+}
