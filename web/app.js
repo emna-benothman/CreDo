@@ -45,7 +45,7 @@ function connect() {
       const m = JSON.parse(ev.data);
       if (m.type === "ready") { $("badge").textContent = "connecté"; $("badge").classList.add("on"); resolve(); }
       else if (m.type === "state") setState(m.state);
-      else if (m.type === "transcript") { $("live").textContent = ""; addMsg(m.text, true); }
+      else if (m.type === "transcript") { $("live").textContent = ""; if (m.confidence !== null) addMsg(m.text, true); }
       else if (m.type === "ui_action") handleAction(m.action);
       else if (m.type === "assistant_text") { addMsg(m.text, false); spokenByAudio = false; window.__lastText = m.text; setTimeout(() => { if (!spokenByAudio) speak(m.text); }, 350); }
       else if (m.type === "audio") {
