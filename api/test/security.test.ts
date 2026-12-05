@@ -216,4 +216,24 @@ describe("HTTP /operations/:id/confirm", () => {
     expect(ok.json().newBalanceMillimes).toBe(80_000);
     expect(await repo.getBalance(U)).toBe(80_000);
   });
+
+  it("F2: DevPinDeviceAuth refuse un PIN < 4 caractères, PIN vide/absent/tableau => 403", async () => {
+    expect(() => new DevPinDeviceAuth("")).toThrow();
+    expect(() => new DevPinDeviceAuth("123")).toThrow();
+
+    const auth = new DevPinDeviceAuth("4321");
+    expect(await auth.verify(U, {})).toBe(false);
+    expect(await auth.verify(U, { "x-dev-pin": "" })).toBe(false);
+    expect(await auth.verify(U, { "x-dev-pin": ["4321"] })).toBe(false);
+    expect(await auth.verify(U, { "x-dev-pin": ["4321", "0000"] })).toBe(false);
+
+    const app = await buildApp({ repo, sessionSecret: secret, deviceAuth: auth });
+    const op = await repo.createPending({ userId: U, type: "TRANSFER", recipientId: "u_sarra", recipientName: "Sarra",
+      amountMillimes: 20_000, feeMillimes: 0, risk: "low", createdAt: Date.now(), expiresAt: Date.now() + 120_000 });
+    const url = `/operations/${op.id}/confirm`;
+    const tok = signToken(U, secret);
+    expect((await app.inject({ method: "POST", url, headers: { authorization: `Bearer ${tok}`, "idempotency-key": "key-f2-0001" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url, headers: { authorization: `Bearer ${tok}`, "x-dev-pin": "", "idempotency-key": "key-f2-0002" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url, headers: { authorization: `Bearer ${tok}`, "x-dev-pin": ["4321", "4321"] as any, "idempotency-key": "key-f2-0003" } })).statusCode).toBe(403);
+  });
 });

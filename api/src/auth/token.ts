@@ -32,10 +32,12 @@ export interface DeviceAuth { verify(userId: string, headers: Record<string, unk
 export class DevPinDeviceAuth implements DeviceAuth {
   constructor(private pin: string) {
     if (process.env.NODE_ENV === "production") throw new Error("DevPinDeviceAuth interdit en production : implémentez WebAuthn.");
+    if (pin.length < 4) throw new Error("DevPinDeviceAuth : PIN de 4 caractères minimum.");
   }
   async verify(_u: string, headers: Record<string, unknown>) {
-    const given = String(headers["x-dev-pin"] ?? "");
-    const a = Buffer.from(given), b = Buffer.from(this.pin);
+    const raw = headers["x-dev-pin"];
+    if (typeof raw !== "string" || raw.length === 0) return false;
+    const a = Buffer.from(raw), b = Buffer.from(this.pin);
     return a.length === b.length && timingSafeEqual(a, b);
   }
 }

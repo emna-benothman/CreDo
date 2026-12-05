@@ -11,7 +11,7 @@ const env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET: 32 caractères minimum"),
-  DEV_CONFIRM_PIN: z.string().default("1234"),
+  DEV_CONFIRM_PIN: z.string().min(4, "DEV_CONFIRM_PIN: 4 caractères minimum").default("1234"),
   ANTHROPIC_API_KEY: z.string().min(1, "ANTHROPIC_API_KEY manquante"),
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
   STT_PRIMARY_URL: z.string().url(), STT_PRIMARY_KEY: z.string().default(""), STT_PRIMARY_MODEL: z.string().default("whisper-1"),
