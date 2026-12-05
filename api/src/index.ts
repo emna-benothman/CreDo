@@ -16,6 +16,7 @@ const env = z.object({
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
   STT_PRIMARY_URL: z.string().url(), STT_PRIMARY_KEY: z.string().default(""), STT_PRIMARY_MODEL: z.string().default("whisper-1"),
   STT_SECONDARY_URL: z.string().default(""), STT_SECONDARY_KEY: z.string().default(""), STT_SECONDARY_MODEL: z.string().default(""),
+  STT_TERTIARY_URL: z.string().default(""), STT_TERTIARY_KEY: z.string().default(""), STT_TERTIARY_MODEL: z.string().default(""),
   STT_MIN_CONFIDENCE: z.coerce.number().default(0.55),
   ELEVENLABS_API_KEY: z.string().default(""), ELEVENLABS_VOICE_ID: z.string().default(""),
   MAX_VOICE_TRANSFER_MILLIMES: z.coerce.number().int().default(500_000),
@@ -36,6 +37,8 @@ repo.devAddContact("u_demo", { id: "u_sarra", displayName: "Sarra" });
 const stt: SttProvider[] = [new OpenAICompatibleStt("primary", env.STT_PRIMARY_URL, env.STT_PRIMARY_KEY, env.STT_PRIMARY_MODEL)];
 if (env.STT_SECONDARY_URL && env.STT_SECONDARY_MODEL)
   stt.push(new OpenAICompatibleStt("secondary", env.STT_SECONDARY_URL, env.STT_SECONDARY_KEY, env.STT_SECONDARY_MODEL));
+if (env.STT_TERTIARY_URL && env.STT_TERTIARY_MODEL)
+  stt.push(new OpenAICompatibleStt("tertiary", env.STT_TERTIARY_URL, env.STT_TERTIARY_KEY, env.STT_TERTIARY_MODEL));
 
 const app = await buildApp({
   repo, sessionSecret: env.SESSION_SECRET, deviceAuth: new DevPinDeviceAuth(env.DEV_CONFIRM_PIN),

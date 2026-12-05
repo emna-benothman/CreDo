@@ -37,6 +37,10 @@ export class Orchestrator {
     return (await this.repo.getOpEpoch?.(userId)) ?? 0;
   }
 
+  async contactNames(userId: string): Promise<string[]> {
+    return (await this.repo.listContactNames?.(userId)) ?? [];
+  }
+
   async handle(userId: string, transcript: string, history: HistoryItem[] = []): Promise<TurnResult> {
     const epoch = await this.currentOpEpoch(userId);
     const userTranscripts = [

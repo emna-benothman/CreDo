@@ -27,6 +27,9 @@ export class MemoryRepo implements Repo {
   async getOpEpoch(userId: string) {
     return this.opEpochs.get(userId) ?? 0;
   }
+  async listContactNames(userId: string) {
+    return (this.contacts.get(userId) ?? []).map((c) => c.displayName);
+  }
 
   private exclusive<T>(fn: () => T): Promise<T> {
     const run = this.lock.then(() => fn());

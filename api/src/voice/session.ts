@@ -1,6 +1,6 @@
 import type { WebSocket, RawData } from "ws";
 import { Orchestrator, type HistoryItem } from "../ai/orchestrator.js";
-import { transcribeWithConsensus, type SttProvider } from "../stt/provider.js";
+import { buildVocabularyPrompt, transcribeWithConsensus, type SttProvider } from "../stt/provider.js";
 import type { TtsProvider } from "../tts/provider.js";
 
 export interface VoiceDeps {
@@ -15,7 +15,6 @@ export interface VoiceDeps {
 }
 const SAMPLE_RATE = 16_000;
 const MAX_PENDING = 3;
-const VOCAB = "CreDo, STEG, SONEDE, dinar, dinars, millimes, flousi, solde, transfert";
 
 export function normalizeRawData(data: RawData): Buffer {
   if (Buffer.isBuffer(data)) return data;
@@ -69,7 +68,9 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
 
   async function onAudio(buf: Buffer) {
     const pcm = new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length - (buf.length % 2)));
-    const t = await transcribeWithConsensus(deps.stt, pcm, SAMPLE_RATE, VOCAB);
+    const contacts = await deps.orchestrator.contactNames(userId!);
+    const vocab = buildVocabularyPrompt(contacts);
+    const t = await transcribeWithConsensus(deps.stt, pcm, SAMPLE_RATE, vocab, contacts);
     if (closed) return;
     if (!t) return speakAndReply("Je n'ai rien compris, peux-tu répéter ?");
     await processTranscript(t.text, t.confidence, t.amountDisagreement);

@@ -30,4 +30,6 @@ export interface Repo {
   confirmPending(userId: string, id: string, idempotencyKey: string): Promise<ConfirmResult>;
   /** Compteur monotone incrémenté à chaque création, confirmation ou annulation d'opération. */
   getOpEpoch?(userId: string): Promise<number>;
+  /** Noms des contacts pour biais lexical STT / correction contextuelle. */
+  listContactNames?(userId: string): Promise<string[]>;
 }
