@@ -114,21 +114,25 @@ describe("le LLM ne peut jamais déplacer d'argent", () => {
     expect(r.uiActions).toHaveLength(0);
   });
 
-  it("F1(d): transcription en arabe seul => needs_clarification, rien de préparé", async () => {
+  it("F1(d) & P5: transcription arabe sans montant => no_amount_heard ; arabe avec montant divergent => mismatch", async () => {
     const r = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 20_000 } }])
-      .handle(U, "ابعث عشرين دينار لسارة");
+      .handle(U, "ابعث فلوس لسارة");
     expect(r.uiActions).toHaveLength(0);
     const { executeTool } = await import("../src/ai/tools.js");
     const out = await executeTool({
       userId: U,
-      transcript: "ابعث عشرين دينار لسارة",
-      userTranscripts: ["ابعث عشرين دينار لسارة"],
+      transcript: "ابعث فلوس لسارة",
+      userTranscripts: ["ابعث فلوس لسارة"],
       repo,
       maxVoiceTransferMillimes: 500_000,
       now,
       uiActions: [],
     }, "prepare_transfer", { recipient_query: "Sarra", amount_millimes: 20_000 });
     expect(out).toMatchObject({ status: "needs_clarification", reason: "no_amount_heard" });
+
+    const rMismatch = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 50_000 } }])
+      .handle(U, "ابعث عشرين دينار لسارة");
+    expect(rMismatch.uiActions).toHaveLength(0);
   });
 
   it("F1(e): les messages assistant avec un montant ne comptent jamais comme montant entendu", async () => {

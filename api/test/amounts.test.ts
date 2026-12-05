@@ -53,7 +53,7 @@ describe("prudence", () => {
     expect(parseAmount("envoie 20 dinars non 30 dinars").status).toBe("ambiguous"));
   it("pas de montant", () => expect(parseAmount("combien me reste-t-il").status).toBe("none"));
   it("nombre sans unité ignoré", () => expect(parseAmount("envoie vingt à Ahmed").status).toBe("none"));
-  it("arabe non géré => none", () => expect(parseAmount("ابعث عشرين دينار").status).toBe("none"));
+  ok("ابعث عشرين دينار", 20000);
   it("millimes décimaux = ambigu", () => expect(parseAmount("1,5 millimes").status).toBe("ambiguous"));
 });
 describe("formatDT", () => {
@@ -188,7 +188,37 @@ describe("A3: 100+ variantes derja, français, mélange, décimales et cas ambig
   none("envoie de l'argent à Sarra");
   none("ab3ath flous l Ahmed");
   none("3ayyet el opération");
-  none("ابعث خمسين دينار لسارة");
+  none("ابعث فلوس لسارة");
   none("envoie 20 à Sarra");
   none("ouvre mon historique");
+});
+
+describe("P5: montants en alphabet arabe (MSA et derja tunisien)", () => {
+  ok("واحد دينار", 1000);
+  ok("زوز دينار", 2000);
+  ok("ثلاثة دنانير", 3000);
+  ok("خمسة دينار", 5000);
+  ok("عشرة دينار", 10000);
+  ok("خمسطاش دينار", 15000);
+  ok("عشرين دينار", 20000);
+  ok("زوز وعشرين دينار", 22000);
+  ok("خمسة وثلاثين دينار", 35000);
+  ok("خمسين دينار", 50000);
+  ok("مية دينار", 100000);
+  ok("مية وخمسين دينار", 150000);
+  ok("ميتين دينار", 200000);
+  ok("ثلاثمية وخمسين دينار", 350000);
+  ok("خمسمية دينار", 500000);
+  ok("مية وخمسة وعشرين دينار وخمسمية", 125500);
+  ok("٢٠ دينار", 20000);
+  ok("٥٠٠ مليم", 500);
+  ok("١٢٫٥٠٠ دينار", 12500);
+  ok("نص دينار", 500);
+  ok("عشرين دينار ونص", 20500);
+  ok("خَمْسِينْ دِينَار", 50000);
+  amb("ألف دينار");
+  amb("عشرين دينار لا ثلاثين دينار");
+  amb("١٠ دينار أو ١٥ دينار");
+  none("قداش عندي فلوس");
+  none("ابعث خمسة لسارة");
 });

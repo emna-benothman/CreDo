@@ -1,17 +1,30 @@
 /**
  * Extraction DÉTERMINISTE d'un montant à partir d'une transcription.
  * Sert de contre-vérification du LLM : jamais de flottants, tout en millimes entiers.
+ * Gère chiffres, français en lettres, derja romanisé et arabe (alphabet arabe).
  * Politique : en cas de doute, on renvoie "ambiguous" (l'assistant redemande).
- * Limite connue : l'alphabet arabe n'est pas encore géré (=> "none").
- * À étendre avec VOS enregistrements réels (voir ml/README.md).
  */
 export type AmountParse =
   | { status: "ok"; millimes: number }
   | { status: "ambiguous"; reason: string }
   | { status: "none" };
 
+const AR_DIACRITICS = /[\u064B-\u065F\u0670\u0640]/g;
+const HINDU_DIGITS: Record<string, string> = {
+  "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
+  "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+};
+
 const strip = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  s
+    .replace(/[٠-٩]/g, (d) => HINDU_DIGITS[d]!)
+    .replace(/٫/g, ".")
+    .replace(AR_DIACRITICS, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/(\d)[\u060C]/g, "$1,")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 
 const NUM: Record<string, number> = {
   zero: 0, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9,
@@ -27,18 +40,60 @@ const NUM: Record<string, number> = {
   "3echrin": 20, achrin: 20, ashrin: 20, thlathin: 30, tlatin: 30, thalathin: 30,
   arba3in: 40, arbain: 40, khamsin: 50, sittin: 60, sab3in: 70, thmanin: 80, tmanin: 80,
   tes3in: 90, tis3in: 90,
+  // arabe (MSA & derja)
+  "صفر": 0, "واحد": 1, "واحدة": 1, "احد": 1, "اثنين": 2, "اثنان": 2, "زوز": 2, "زوج": 2,
+  "ثلاثة": 3, "ثلاث": 3, "تلاثة": 3, "تلاتة": 3, "تلات": 3,
+  "اربعة": 4, "اربع": 4, "خمسة": 5, "خمس": 5, "ستة": 6, "ست": 6,
+  "سبعة": 7, "سبع": 7, "ثمانية": 8, "ثمان": 8, "تمنية": 8,
+  "تسعة": 9, "تسع": 9, "عشرة": 10, "عشر": 10,
+  "احداش": 11, "حداش": 11, "اثناش": 12, "ثناش": 12, "تلطاش": 13, "ثلاثطاش": 13,
+  "اربعطاش": 14, "خمسطاش": 15, "ستطاش": 16, "ستاش": 16, "سبعطاش": 17, "ثمنطاش": 18, "تمنطاش": 18, "تسعطاش": 19,
+  "عشرين": 20, "عشرون": 20, "ثلاثين": 30, "ثلاثون": 30, "تلاتين": 30,
+  "اربعين": 40, "اربعون": 40, "خمسين": 50, "خمسون": 50,
+  "ستين": 60, "ستون": 60, "سبعين": 70, "سبعون": 70,
+  "ثمانين": 80, "ثمانون": 80, "تمنين": 80, "تسعين": 90, "تسعون": 90,
+  "ثلاثمية": 300, "تلاتمية": 300, "ثلاثمائة": 300, "ثلثمائة": 300, "ثلاثمئة": 300,
+  "اربعمية": 400, "اربعمائة": 400, "اربعمئة": 400,
+  "خمسمية": 500, "خمسمائة": 500, "خمسمئة": 500,
+  "ستمية": 600, "ستمائة": 600, "ستمئة": 600,
+  "سبعمية": 700, "سبعمائة": 700, "سبعمئة": 700,
+  "ثمانمية": 800, "تمنمية": 800, "ثمانمائة": 800, "ثمانمئة": 800,
+  "تسعمية": 900, "تسعمائة": 900, "تسعمئة": 900,
 };
-const MULT100 = new Set(["cent", "cents", "miya", "mia", "miyya"]);
-const TWO_HUNDRED = new Set(["mitine", "mitin"]);
-const THOUSAND = new Set(["mille", "milles", "alf", "elf", "alef"]);
-const CONJ = new Set(["et", "w", "wa", "we"]);
-const DINAR = new Set(["dinar", "dinars", "dt", "tnd", "dinnar"]);
-const MILLIME = new Set(["millime", "millimes", "millim"]);
+const MULT100 = new Set(["cent", "cents", "miya", "mia", "miyya", "مية", "ميه", "مائة", "مئة"]);
+const TWO_HUNDRED = new Set(["mitine", "mitin", "ميتين", "مئتين", "مائتين"]);
+const THOUSAND = new Set(["mille", "milles", "alf", "elf", "alef", "الف", "الاف", "الفين"]);
+const CONJ = new Set(["et", "w", "wa", "we", "و"]);
+const DINAR = new Set(["dinar", "dinars", "dt", "tnd", "dinnar", "دينار", "دنانير", "دت"]);
+const MILLIME = new Set(["millime", "millimes", "millim", "مليم", "مليمات"]);
+const HALF = new Set(["نص", "نصف"]);
 const DEC = /^\d+[.,]\d+$/;
 const INT = /^\d+$/;
 
 const isNumTok = (t: string) =>
   t in NUM || MULT100.has(t) || TWO_HUNDRED.has(t) || THOUSAND.has(t) || INT.test(t) || DEC.test(t);
+
+const isHalfTok = (t: string) => HALF.has(t);
+
+function tokenize(text: string): string[] {
+  const t = strip(text).replace(/(\d)(dt|tnd|dinars?|millimes?|دينار|دنانير|مليم|مليمات|دت)\b/g, "$1 $2");
+  const raw = t.match(/\d+[.,]\d+|[a-z0-9\u0600-\u06FF]+/g) ?? [];
+  const out: string[] = [];
+  for (const tk of raw) {
+    if (
+      tk.length > 1 &&
+      tk.startsWith("و") &&
+      !isNumTok(tk) &&
+      !isHalfTok(tk) &&
+      (isNumTok(tk.slice(1)) || isHalfTok(tk.slice(1)))
+    ) {
+      out.push("و", tk.slice(1));
+    } else {
+      out.push(tk);
+    }
+  }
+  return out;
+}
 
 type Run = { value: number } | { ambiguous: string };
 
@@ -66,11 +121,15 @@ function decimalToMillimes(tok: string): number | null {
 }
 
 export function parseAmount(text: string): AmountParse {
-  const t = strip(text).replace(/(\d)(dt|tnd|dinars?|millimes?)\b/g, "$1 $2");
-  const tokens = t.match(/\d+[.,]\d+|[a-z0-9]+/g) ?? [];
+  const tokens = tokenize(text);
   const found = new Set<number>();
   let i = 0;
   while (i < tokens.length) {
+    if (isHalfTok(tokens[i]!) && i + 1 < tokens.length && DINAR.has(tokens[i + 1]!)) {
+      found.add(500);
+      i += 2;
+      continue;
+    }
     if (!isNumTok(tokens[i]!)) { i++; continue; }
     let j = i;
     const run: string[] = [];
@@ -99,18 +158,27 @@ export function parseAmount(text: string): AmountParse {
     j++; // consomme l'unité
 
     if (isDinar) {
-      // partie millimes : "125 dinars cinq cents" ou "100 dinars cinquante millimes"
-      let k = j;
-      const run2: string[] = [];
-      while (k < tokens.length && isNumTok(tokens[k]!) && !INT.test(tokens[k]!) && !DEC.test(tokens[k]!)) {
-        run2.push(tokens[k]!); k++;
-      }
-      if (run2.length) {
-        const r2 = evalRun(run2);
-        const explicit = k < tokens.length && MILLIME.has(tokens[k]!);
-        if ("value" in r2 && ((explicit && r2.value < 1000) || (r2.value >= 100 && r2.value < 1000))) {
-          millimes += r2.value;
-          j = explicit ? k + 1 : k;
+      if (j + 1 < tokens.length && CONJ.has(tokens[j]!) && isHalfTok(tokens[j + 1]!)) {
+        millimes += 500;
+        j += 2;
+      } else {
+        // partie millimes : "125 dinars cinq cents", "100 dinars cinquante millimes", "عشرين دينار وخمسمية"
+        let k = j;
+        const run2: string[] = [];
+        while (k < tokens.length) {
+          const tk = tokens[k]!;
+          if (isNumTok(tk) && !INT.test(tk) && !DEC.test(tk)) { run2.push(tk); k++; }
+          else if (CONJ.has(tk) && k + 1 < tokens.length && isNumTok(tokens[k + 1]!) && !INT.test(tokens[k + 1]!) && !DEC.test(tokens[k + 1]!)) {
+            run2.push(tk); k++;
+          } else break;
+        }
+        if (run2.length) {
+          const r2 = evalRun(run2);
+          const explicit = k < tokens.length && MILLIME.has(tokens[k]!);
+          if ("value" in r2 && ((explicit && r2.value < 1000) || (r2.value >= 100 && r2.value < 1000))) {
+            millimes += r2.value;
+            j = explicit ? k + 1 : k;
+          }
         }
       }
     }
