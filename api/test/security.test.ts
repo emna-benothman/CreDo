@@ -411,4 +411,31 @@ describe("HTTP /operations/:id/confirm", () => {
     expect(res400.statusCode).toBe(400);
     expect(res400.body).not.toContain("Expected property name");
   });
+
+  it("P7: POST /voice/feedback exige auth + consent: true et anonymise l'identifiant", async () => {
+    const logged: any[] = [];
+    const app = await buildApp({
+      repo, sessionSecret: secret, deviceAuth: new DevPinDeviceAuth("4321"),
+      onFeedback: async (entry) => { logged.push(entry); },
+    });
+    const tok = signToken(U, secret);
+
+    expect((await app.inject({ method: "POST", url: "/voice/feedback", payload: { consent: true, transcript: "test" } })).statusCode).toBe(401);
+    expect((await app.inject({
+      method: "POST", url: "/voice/feedback",
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { consent: false, transcript: "test" },
+    })).statusCode).toBe(400);
+
+    const ok = await app.inject({
+      method: "POST", url: "/voice/feedback",
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { consent: true, transcript: "ab3ath 20 dt l sara\n", correctedTranscript: "ab3ath 20 dinars à Sarra", confidence: 0.42, reason: "low_confidence" },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(logged).toHaveLength(1);
+    expect(logged[0].speakerAnon).toMatch(/^spk_[0-9a-f]{12}$/);
+    expect(logged[0].speakerAnon).not.toContain(U);
+    expect(logged[0].transcript).toBe("ab3ath 20 dt l sara");
+  });
 });

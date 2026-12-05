@@ -30,6 +30,7 @@ from augment import (
 )
 from curriculum import build_curriculum_stages, mine_hard_negatives
 from finetune_whisper_lora import validate_preconditions
+from review_feedback import review_feedback
 
 SR = 16000
 
@@ -183,6 +184,18 @@ class PipelineTests(unittest.TestCase):
         cfg = json.loads((ML_DIR / "config/whisper_lora.json").read_text(encoding="utf-8"))
         with self.assertRaises(SystemExit):
             validate_preconditions(tr, val, cfg, allow_dry_run=True)
+
+    def test_review_feedback_filters_phone_pii(self) -> None:
+        fb = self.tmp / "fb.jsonl"
+        fb.write_text(
+            json.dumps({"speakerAnon": "spk_1", "transcript": "ab3ath 20 dt", "correctedTranscript": "ab3ath 20 dinars", "confidence": 0.4, "reason": "user_correction"}) + "\n"
+            + json.dumps({"speakerAnon": "spk_2", "transcript": "mon numero 22334455", "confidence": 0.5, "reason": "low_confidence"}) + "\n",
+            encoding="utf-8",
+        )
+        res = review_feedback(fb, self.tmp / "fb.csv")
+        self.assertEqual(res["total"], 2)
+        self.assertEqual(res["kept"], 1)
+        self.assertEqual(res["dropped_pii"], 1)
 
 
 if __name__ == "__main__":

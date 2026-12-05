@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
@@ -7,6 +8,15 @@ import type { Repo } from "./domain/repo.js";
 import { signToken, verifyToken, type DeviceAuth } from "./auth/token.js";
 import { attachVoiceSession, type VoiceDeps } from "./voice/session.js";
 
+export interface FeedbackEntry {
+  at: string;
+  speakerAnon: string;
+  transcript: string;
+  correctedTranscript?: string;
+  confidence: number | null;
+  reason: "low_confidence" | "user_correction" | "disagreement";
+}
+
 export interface AppDeps {
   repo: Repo;
   sessionSecret: string;
@@ -14,6 +24,7 @@ export interface AppDeps {
   voice?: Omit<VoiceDeps, "authenticate">;
   devLoginUsers?: string[];   // non vide => active POST /dev/login (jamais en production)
   webRoot?: string;
+  onFeedback?: (entry: FeedbackEntry) => Promise<void>;
 }
 
 export async function buildApp(deps: AppDeps) {
@@ -71,6 +82,33 @@ export async function buildApp(deps: AppDeps) {
     const userId = userFrom(req.headers.authorization);
     if (!userId) return reply.code(401).send({ error: "unauthorized" });
     return { cancelled: await deps.repo.cancelPending(userId) };
+  });
+
+  // P7 : journalisation opt-in (avec consentement explicite) des cas à faible confiance ou corrigés
+  const feedbackSchema = z.object({
+    consent: z.literal(true),
+    transcript: z.string().trim().min(1).max(300),
+    correctedTranscript: z.string().trim().min(1).max(300).optional(),
+    confidence: z.number().min(0).max(1).nullable().default(null),
+    reason: z.enum(["low_confidence", "user_correction", "disagreement"]).default("user_correction"),
+  });
+  app.post("/voice/feedback", async (req, reply) => {
+    const userId = userFrom(req.headers.authorization);
+    if (!userId) return reply.code(401).send({ error: "unauthorized" });
+    const parsed = feedbackSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "consent_or_payload_invalid" });
+    const clean = (s: string) => s.replace(/[\u0000-\u001F\u007F]+/g, " ").trim();
+    const speakerAnon = "spk_" + createHash("sha256").update(deps.sessionSecret + ":" + userId).digest("hex").slice(0, 12);
+    const entry: FeedbackEntry = {
+      at: new Date().toISOString(),
+      speakerAnon,
+      transcript: clean(parsed.data.transcript),
+      ...(parsed.data.correctedTranscript ? { correctedTranscript: clean(parsed.data.correctedTranscript) } : {}),
+      confidence: parsed.data.confidence,
+      reason: parsed.data.reason,
+    };
+    if (deps.onFeedback) await deps.onFeedback(entry);
+    return { saved: true };
   });
 
   if (deps.voice) {

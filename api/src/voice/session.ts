@@ -60,10 +60,27 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     if (confidence !== null && confidence < deps.sttMinConfidence)
       return speakAndReply("Je n'ai pas bien compris. Peux-tu répéter ?");
     const opEpoch = await deps.orchestrator.currentOpEpoch(userId!);
-    const r = await deps.orchestrator.handle(userId!, text, history);
+    let streamedTtsCount = 0;
+    let ttsChain: Promise<void> = Promise.resolve();
+    const r = await deps.orchestrator.handle(userId!, text, history, (sentence) => {
+      if (!deps.tts || closed) return;
+      streamedTtsCount++;
+      ttsChain = ttsChain.then(async () => {
+        try {
+          const a = await deps.tts!.synthesize(sentence);
+          send({ type: "audio", mime: a.mime, data: a.data.toString("base64") });
+        } catch {}
+      });
+    });
     if (closed) return;
     history = [...history, { role: "user" as const, content: text, opEpoch }, { role: "assistant" as const, content: r.text, opEpoch }].slice(-12);
-    await speakAndReply(r.text, r.uiActions);
+    if (streamedTtsCount > 0) {
+      for (const a of r.uiActions) send({ type: "ui_action", action: a });
+      send({ type: "assistant_text", text: r.text });
+      await ttsChain;
+    } else {
+      await speakAndReply(r.text, r.uiActions);
+    }
   }
 
   async function onAudio(buf: Buffer) {
