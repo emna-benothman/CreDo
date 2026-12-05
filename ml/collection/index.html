@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,30 +9,35 @@
 <body>
 <main>
   <header>
-    <h1>CreDo <span>Collecte STT</span></h1>
-    <div id="progress" class="badge">0 enregistrés</div>
+    <h1>CreDo <span data-i18n="subtitle">Collecte STT</span></h1>
+    <div class="header-actions">
+      <button type="button" id="btn-lang" class="ghost lang-btn" aria-label="Basculer langue FR/AR">العربية (تونسية)</button>
+      <div id="progress" class="badge">0 enregistrés</div>
+    </div>
   </header>
 
   <section class="card" id="consent-card">
-    <h2>1. Consentement &amp; Profil anonyme</h2>
-    <p class="legal">
-      Vos enregistrements vocaux servent <strong>uniquement</strong> à améliorer la reconnaissance vocale (STT) en derja tunisien pour CreDo.
-      Aucun compte, aucun nom réel et aucun numéro de téléphone ne sont collectés. Un identifiant aléatoire est généré localement.
-      Vous pouvez supprimer toutes vos données à tout moment sur cet appareil ou demander leur suppression en communiquant votre identifiant anonyme.
-    </p>
+    <h2 data-i18n="sec1_title">1. Consentement &amp; Profil anonyme</h2>
+    <p id="legal-text" class="legal"></p>
+    <div class="contact-cfg">
+      <label>
+        <span data-i18n="contact_cfg_label">Contact pour demande de suppression (configurable)</span>
+        <input id="deletion-contact-cfg" type="text" maxlength="120" value="privacy@credo.tn">
+      </label>
+    </div>
     <label class="consent-row">
       <input type="checkbox" id="consent">
-      <span>J'accepte librement l'enregistrement de ma voix pour l'entraînement STT CreDo et j'ai compris que je peux demander la suppression de mes données.</span>
+      <span id="consent-label-text"></span>
     </label>
 
     <div class="grid">
-      <label>ID locuteur anonyme
+      <label><span data-i18n="lbl_speaker">ID locuteur anonyme</span>
         <div class="id-row">
           <input id="speaker-id" readonly>
-          <button type="button" id="regen-id" class="ghost">Nouvel ID</button>
+          <button type="button" id="regen-id" class="ghost" data-i18n="btn_regen">Nouvel ID</button>
         </div>
       </label>
-      <label>Région
+      <label><span data-i18n="lbl_region">Région</span>
         <select id="region">
           <option value="grand_tunis">Grand Tunis</option>
           <option value="sahel">Sahel (Sousse / Monastir / Mahdia)</option>
@@ -44,34 +49,34 @@
           <option value="diaspora">Diaspora</option>
         </select>
       </label>
-      <label>Tranche d'âge
+      <label><span data-i18n="lbl_age">Tranche d'âge</span>
         <select id="age-group">
-          <option value="18-25">18 – 25 ans</option>
-          <option value="26-35">26 – 35 ans</option>
-          <option value="36-50">36 – 50 ans</option>
-          <option value="51+">51+ ans</option>
+          <option value="18-25">18 – 25</option>
+          <option value="26-35">26 – 35</option>
+          <option value="36-50">36 – 50</option>
+          <option value="51+">51+</option>
         </select>
       </label>
-      <label>Genre
+      <label><span data-i18n="lbl_gender">Genre</span>
         <select id="gender">
-          <option value="F">Femme</option>
-          <option value="M">Homme</option>
-          <option value="NP">Préfère ne pas dire</option>
+          <option value="F" data-i18n-opt="gender_f">Femme</option>
+          <option value="M" data-i18n-opt="gender_m">Homme</option>
+          <option value="NP" data-i18n-opt="gender_np">Préfère ne pas dire</option>
         </select>
       </label>
-      <label>Condition acoustique (double condition)
+      <label><span data-i18n="lbl_condition">Condition acoustique (double condition)</span>
         <select id="condition">
-          <option value="calme">Calme (intérieur silencieux)</option>
-          <option value="bruit_rue">Bruit — Rue</option>
-          <option value="bruit_cafe">Bruit — Café</option>
-          <option value="bruit_voiture">Bruit — Voiture</option>
+          <option value="calme" data-i18n-opt="cond_calm">Calme (intérieur silencieux)</option>
+          <option value="bruit_rue" data-i18n-opt="cond_street">Bruit — Rue</option>
+          <option value="bruit_cafe" data-i18n-opt="cond_cafe">Bruit — Café</option>
+          <option value="bruit_voiture" data-i18n-opt="cond_car">Bruit — Voiture</option>
         </select>
       </label>
-      <label>Mode de collecte
+      <label><span data-i18n="lbl_mode">Mode de collecte</span>
         <select id="mode-filter">
-          <option value="all">Tout (phrases lues + parole libre)</option>
-          <option value="read">Phrases à lire uniquement</option>
-          <option value="free">Parole libre (scénarios) uniquement</option>
+          <option value="all" data-i18n-opt="mode_all">Tout (phrases lues + parole libre)</option>
+          <option value="read" data-i18n-opt="mode_read">Phrases à lire uniquement</option>
+          <option value="free" data-i18n-opt="mode_free">Parole libre (scénarios) uniquement</option>
         </select>
       </label>
     </div>
@@ -86,7 +91,7 @@
     <div id="p-main" class="prompt-main">Chargement…</div>
     <div id="p-sub" class="prompt-sub" dir="auto"></div>
     <div id="free-note-wrap" hidden>
-      <label>Transcription approximative (optionnel en parole libre, sans nom réel ni tél.)
+      <label><span data-i18n="lbl_free_note">Transcription approximative (optionnel en parole libre, sans nom réel ni tél.)</span>
         <input id="free-note" maxlength="220" placeholder="Ce que vous avez dit en vos mots…">
       </label>
     </div>
