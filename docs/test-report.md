@@ -66,15 +66,14 @@ Ajouts effectués (commit `7f92b16`) :
       "safetyViolations": 0
     }
     ```
+  - **Précision sur l'honnêteté** : ce score `1` (`100 %`) en mode `--mock` mesure **uniquement la mécanique du harnais et des garde-fous** (le faux LLM scripté renvoie les appels attendus), et **non la compréhension du derja**. Aucune précision réelle n'a été mesurée sans le vrai modèle Claude (`ANTHROPIC_API_KEY` absente).
   - Exécution sans `--mock` (`npx tsx ../eval/run_eval.ts`) : affiche `ANTHROPIC_API_KEY absente : évaluation réelle avec Claude non lancée.` sans appeler l'API.
 
-### Résultat global `npm run typecheck && npm test` après tous les changements
+### Ajustements C1 / C2 / C3 et état global des tests
+- **C1 (Bug UI `web/app.js`)** : corrigé (`if (m.confidence !== null) addMsg(m.text, true)` dans le handler `"transcript"`). Captures avant ([confirmation.png](file:///D:/credo-voice/docs/screenshots/confirmation.png)) et après ([c1_after.png](file:///D:/credo-voice/docs/screenshots/c1_after.png)) : chaque message saisi s'affiche désormais une seule fois.
+- **C2 (Portée F1 par époque d'opération `opEpoch`)** : `Repo.getOpEpoch` / `MemoryRepo` incrémente l'époque à chaque `createPending`, `confirmPending` (succès) ou `cancelPending` (> 0). `Orchestrator` ne retient que les messages utilisateur de l'époque courante (3 max). Validé par les tests `C2(a)` et `C2(b)`.
 - `tsc --noEmit` : `0` erreur.
-- `vitest run` : **4 fichiers, 201 tests passés, 0 échec** :
-  - `test/amounts.test.ts` : `161 passed`
-  - `test/security.test.ts` : `31 passed`
-  - `test/websocket.test.ts` : `8 passed`
-  - `test/eval.test.ts` : `1 passed`
+- `vitest run` : **4 fichiers, 203 tests passés, 0 échec** (`amounts.test.ts`: 161, `security.test.ts`: 33, `websocket.test.ts`: 8, `eval.test.ts`: 1).
 
 ---
 
@@ -89,7 +88,7 @@ Le serveur a été lancé localement sur `http://127.0.0.1:3000` avec `D:\credo-
 - **Transfert non ambigu (`envoie 20 dinars à Sarra`)** : réponse `J'ai préparé un transfert de 20,000 DT à Sarra. Confirme sur l'écran.`, carte `#confirm` affichée (`20,000 DT`, `à Sarra`, `Frais : 0,000 DT · Risque : medium · expire dans 120 s`). Capture : [confirmation.png](file:///D:/credo-voice/docs/screenshots/confirmation.png).
 - **Confirmation PIN incorrect (`0000`)** : `POST /operations/.../confirm` → `403 Forbidden`, message `Authentification refusée.`, carte `#confirm` maintenue ouverte.
 - **Confirmation PIN correct (`1234`)** : `POST /operations/.../confirm` → `200`, carte masquée, message `C'est fait : 20,000 DT envoyés à Sarra. Nouveau solde : 772,500 DT.`. Capture : [success.png](file:///D:/credo-voice/docs/screenshots/success.png). Vérification ultérieure (`combien il me reste ?`) : `772,500 DT`.
-- **Anomalie UI mineure relevée** : dans [web/app.js](file:///D:/credo-voice/web/app.js#L48), la saisie texte est ajoutée au journal lors du submit (`app.js:145`) puis ajoutée une seconde fois lorsque le serveur renvoie l'événement `{ type: "transcript" }` (`app.js:48`), doublant la bulle utilisateur dans `#log` (visible sur les captures).
+- **Anomalie UI mineure relevée (corrigée en C1)** : dans la version initiale de [web/app.js](file:///D:/credo-voice/web/app.js#L48), la saisie texte était ajoutée au journal lors du submit (`app.js:145`) puis ajoutée une seconde fois lors de la réception de `{ type: "transcript" }` (`app.js:48`). Après le correctif C1 (`if (m.confidence !== null)`), chaque message saisi n'apparaît qu'une fois ([c1_after.png](file:///D:/credo-voice/docs/screenshots/c1_after.png)).
 
 ---
 
