@@ -19,7 +19,11 @@ const env = z.object({
   STT_SECONDARY_URL: z.string().default(""), STT_SECONDARY_KEY: z.string().default(""), STT_SECONDARY_MODEL: z.string().default(""),
   STT_TERTIARY_URL: z.string().default(""), STT_TERTIARY_KEY: z.string().default(""), STT_TERTIARY_MODEL: z.string().default(""),
   STT_MIN_CONFIDENCE: z.coerce.number().default(0.55),
+  // Transcription en direct (affichage seulement). Vide = désactivée.
+  STT_PARTIAL_URL: z.string().default(""), STT_PARTIAL_KEY: z.string().default(""), STT_PARTIAL_MODEL: z.string().default(""),
+  STT_PARTIALS_PER_MIN: z.coerce.number().int().min(1).default(60),
   ELEVENLABS_API_KEY: z.string().default(""), ELEVENLABS_VOICE_ID: z.string().default(""),
+  ELEVENLABS_MODEL: z.string().default("eleven_multilingual_v2"),
   MAX_VOICE_TRANSFER_MILLIMES: z.coerce.number().int().default(500_000),
   FEEDBACK_LOG_PATH: z.string().default(""),
 }).parse(process.env);
@@ -49,7 +53,11 @@ const app = await buildApp({
   ...(env.FEEDBACK_LOG_PATH ? { onFeedback: async (e) => { await appendFile(env.FEEDBACK_LOG_PATH, JSON.stringify(e) + "\n", "utf8"); } } : {}),
   voice: {
     stt,
-    tts: env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID ? new ElevenLabsTts(env.ELEVENLABS_API_KEY, env.ELEVENLABS_VOICE_ID) : null,
+    tts: env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID
+      ? new ElevenLabsTts(env.ELEVENLABS_API_KEY, env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL) : null,
+    partialStt: env.STT_PARTIAL_URL && env.STT_PARTIAL_MODEL
+      ? new OpenAICompatibleStt("partial", env.STT_PARTIAL_URL, env.STT_PARTIAL_KEY, env.STT_PARTIAL_MODEL) : null,
+    maxPartialsPerMin: env.STT_PARTIALS_PER_MIN,
     orchestrator: new Orchestrator(anthropicLlm(env.ANTHROPIC_API_KEY, env.ANTHROPIC_MODEL), repo,
       { maxVoiceTransferMillimes: env.MAX_VOICE_TRANSFER_MILLIMES }),
     sttMinConfidence: env.STT_MIN_CONFIDENCE, maxAudioBytes: 32_000 * 30, maxUtterancesPerMin: 20,

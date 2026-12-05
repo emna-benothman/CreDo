@@ -9,12 +9,23 @@ L'IA ne peut jamais exécuter un paiement : elle *prépare* une opération `pend
 cd api && npm install
 cp .env.example .env      # puis renseigner ANTHROPIC_API_KEY, STT_PRIMARY_*, SESSION_SECRET
 set -a && . ./.env && set +a
-npm test                  # 58 tests
+npm test
 npm run dev               # http://127.0.0.1:3000  (HTTPS requis hors localhost pour le micro)
 ```
 Ouvre la page, touche « Activer CreDo », puis parle. Compte de démo : `u_demo` (données DEV en mémoire).
 Essaie : « Combien il me reste ? », « Envoie 20 dinars à Sarra », « Envoie 20 dinars à Ahmed » (ambigu : 2 Ahmed).
 Le champ texte permet de tester sans micro. PIN de confirmation de dev : `1234`.
+
+## Latence et interruption (étape 1)
+- **Barge-in** : si tu parles pendant que CreDo répond, le navigateur coupe le son et envoie `{type:"interrupt", turn}` ;
+  le serveur annule l'appel Claude et la synthèse vocale de ce tour. Aucun outil demandé après l'interruption n'est exécuté.
+  Une transcription en cours n'est jamais interrompue (ta phrase n'est pas perdue).
+- **TTS en parallèle** : chaque phrase est synthétisée dès qu'elle est écrite par Claude ; l'envoi reste dans l'ordre.
+  Le navigateur joue les phrases à la suite dans une file (elles ne se coupent plus entre elles). `ELEVENLABS_MODEL=eleven_flash_v2_5` pour la latence minimale.
+- **Cache de prompt** sur le prompt système et les outils. Vérifie avec `LLM_LOG_USAGE=1` que `cache_read` > 0 à partir du 2e tour.
+- **Transcription en direct** (optionnelle, `STT_PARTIAL_*`) : affichée pendant que tu parles, jamais utilisée pour décider.
+- **Mesures** : un message `timing` par tour (`sttMs`, `firstSentenceMs`, `firstAudioMs`, `totalMs`), lisible dans `window.__timings`.
+  Objectif : `firstAudioMs` P95 < 1 500 ms.
 
 ## Ce qui est fait et testé (automatiquement)
 - `normalizeAmounts` (`domain/amounts.ts`) : chiffres (latins et arabo-indiens), français en lettres, derja romanisé et arabe (alphabet arabe) ; ambigu => redemande. Les phrases sans montant ou ambiguës déclenchent une clarification (`needs_clarification`). 180+ tests.

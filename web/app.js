@@ -4,7 +4,11 @@ const COLORS = { IDLE: "#5b8cff", LISTENING: "#2fd39a", PROCESSING: "#ffb454", S
 const LABELS = { IDLE: "Je t'écoute…", LISTENING: "Je t'écoute", PROCESSING: "Je réfléchis…", SPEAKING: "CreDo parle" };
 
 let token = null, ws = null, vadInst = null, state = "IDLE", level = 0, active = false;
-let currentAudio = null, pendingOp = null, idemKey = null, countdown = null;
+let pendingOp = null, idemKey = null, countdown = null;
+// Tours : le serveur numérote chaque tour. respondingTurn = tour dont la réponse est en cours/à l'écran.
+let respondingTurn = 0, droppedUpTo = 0, partialsEnabled = false;
+const audioQueue = []; let currentAudio = null;
+window.__timings = []; // mesures de latence par tour (voir console)
 
 function setState(s) { state = s; if (active) $("status").textContent = LABELS[s]; }
 function addMsg(text, me) {
@@ -14,18 +18,44 @@ function addMsg(text, me) {
 const fmtDT = (m) => `${Math.floor(m / 1000)},${String(m % 1000).padStart(3, "0")} DT`;
 
 // ---------- parole ----------
+const isSpeaking = () => !!currentAudio || audioQueue.length > 0 || ("speechSynthesis" in window && speechSynthesis.speaking);
 function stopSpeaking() {
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  audioQueue.length = 0;
+  if (currentAudio) { currentAudio.onended = null; currentAudio.pause(); currentAudio = null; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+// File de lecture : les phrases arrivent une par une et sont jouées dans l'ordre, sans se couper.
+function playNext() {
+  if (currentAudio || audioQueue.length === 0) { if (!currentAudio && state === "SPEAKING") setState("IDLE"); return; }
+  const src = audioQueue.shift();
+  currentAudio = new Audio(src);
+  currentAudio.onended = currentAudio.onerror = () => { currentAudio = null; playNext(); };
+  setState("SPEAKING");
+  currentAudio.play().catch(() => { currentAudio = null; playNext(); });
+}
+function enqueueAudio(mime, data) {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  audioQueue.push(`data:${mime};base64,${data}`);
+  playNext();
 }
 function speak(text) {
   setState("SPEAKING");
-  const done = () => { currentAudio = null; if (state === "SPEAKING") setState("IDLE"); };
+  const done = () => { if (state === "SPEAKING" && !isSpeaking()) setState("IDLE"); };
   if ("speechSynthesis" in window) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = /[\u0600-\u06FF]/.test(text) ? "ar-SA" : "fr-FR";
     u.onend = done; speechSynthesis.cancel(); speechSynthesis.speak(u);
   } else done();
+}
+// Barge-in : l'utilisateur reprend la parole pendant que CreDo répond.
+function bargeIn() {
+  const turnActive = respondingTurn > droppedUpTo && (state === "PROCESSING" || state === "SPEAKING");
+  if (!isSpeaking() && !turnActive) return;
+  stopSpeaking();
+  if (respondingTurn > droppedUpTo) {
+    droppedUpTo = respondingTurn; // on jette tout ce qui arrive encore pour ce tour (texte, audio)
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "interrupt", turn: respondingTurn }));
+  }
 }
 
 // ---------- réseau ----------
@@ -40,20 +70,27 @@ function connect() {
     ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token }));
     ws.onerror = reject;
     ws.onclose = () => { $("badge").textContent = "hors ligne"; $("badge").classList.remove("on"); };
-    let spokenByAudio = false;
+    const audioTurns = new Set();
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
-      if (m.type === "ready") { $("badge").textContent = "connecté"; $("badge").classList.add("on"); resolve(); }
-      else if (m.type === "state") setState(m.state);
-      else if (m.type === "transcript") { $("live").textContent = ""; if (m.confidence !== null) addMsg(m.text, true); }
-      else if (m.type === "ui_action") handleAction(m.action);
-      else if (m.type === "assistant_text") { addMsg(m.text, false); spokenByAudio = false; window.__lastText = m.text; setTimeout(() => { if (!spokenByAudio) speak(m.text); }, 350); }
-      else if (m.type === "audio") {
-        spokenByAudio = true; speechSynthesis && speechSynthesis.cancel(); stopSpeaking();
-        currentAudio = new Audio(`data:${m.mime};base64,${m.data}`);
-        currentAudio.onended = () => { currentAudio = null; setState("IDLE"); };
-        setState("SPEAKING"); currentAudio.play().catch(() => speak(window.__lastText || ""));
-      } else if (m.type === "error") addMsg(m.code === "rate_limited" ? "Trop de demandes, patiente un instant." : "Erreur : " + m.code, false);
+      const stale = typeof m.turn === "number" && m.turn <= droppedUpTo;
+      if (m.type === "ready") {
+        partialsEnabled = m.partials === true;
+        $("badge").textContent = "connecté"; $("badge").classList.add("on"); resolve();
+      }
+      else if (m.type === "state") { if (m.state === "IDLE" && isSpeaking()) return; setState(m.state); }
+      else if (m.type === "partial_transcript") { if (state === "LISTENING" || state === "PROCESSING") $("live").textContent = m.text; }
+      else if (m.type === "transcript") { respondingTurn = m.turn; $("live").textContent = ""; if (m.confidence !== null) addMsg(m.text, true); }
+      else if (m.type === "ui_action") handleAction(m.action); // toujours affiché : reflète l'état réel du backend
+      else if (stale) return;
+      else if (m.type === "assistant_text") {
+        addMsg(m.text, false);
+        const t = m.turn;
+        setTimeout(() => { if (!audioTurns.has(t) && t > droppedUpTo) speak(m.text); }, 350);
+      }
+      else if (m.type === "audio") { audioTurns.add(m.turn); enqueueAudio(m.mime, m.data); }
+      else if (m.type === "timing") { window.__timings.push(m); console.debug("CreDo timing", m); }
+      else if (m.type === "error") addMsg(m.code === "rate_limited" ? "Trop de demandes, patiente un instant." : "Erreur : " + m.code, false);
     };
   });
 }
@@ -104,18 +141,45 @@ function f32ToPcm16(f) {
   for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); out[i] = s < 0 ? s * 0x8000 : s * 0x7fff; }
   return out;
 }
+// Transcription en direct : on renvoie périodiquement l'audio déjà dit (8 s max) ; le serveur répond partial_transcript.
+let speechFrames = [], partialTimer = null, partialSeq = 0;
+function pcmToBase64(pcm) {
+  const bytes = new Uint8Array(pcm.buffer); let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function sendPartial() {
+  if (!ws || ws.readyState !== 1 || speechFrames.length === 0) return;
+  let n = 0; for (const f of speechFrames) n += f.length;
+  const keep = Math.min(n, 16000 * 8), all = new Float32Array(keep);
+  let off = keep;
+  for (let i = speechFrames.length - 1; i >= 0 && off > 0; i--) {
+    const f = speechFrames[i], take = Math.min(f.length, off);
+    all.set(f.subarray(f.length - take), off - take); off -= take;
+  }
+  ws.send(JSON.stringify({ type: "partial_audio", seq: ++partialSeq, pcm: pcmToBase64(f32ToPcm16(all)) }));
+}
+function stopPartials() { clearInterval(partialTimer); partialTimer = null; speechFrames = []; }
+
 async function startVad() {
   vadInst = await vad.MicVAD.new({
     baseAssetPath: "https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.24/dist/",
     onnxWASMBasePath: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/",
     additionalAudioConstraints: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     positiveSpeechThreshold: 0.6, negativeSpeechThreshold: 0.4, redemptionMs: 800, minSpeechMs: 250,
-    onFrameProcessed: (p) => { level = level * 0.8 + p.isSpeech * 0.2; },
-    onSpeechStart: () => { stopSpeaking(); setState("LISTENING"); $("live").textContent = "…"; },
+    onFrameProcessed: (p, frame) => {
+      level = level * 0.8 + p.isSpeech * 0.2;
+      if (partialTimer && frame) speechFrames.push(frame.slice());
+    },
+    onSpeechStart: () => {
+      bargeIn(); setState("LISTENING"); $("live").textContent = "…";
+      if (partialsEnabled) { speechFrames = []; partialTimer = setInterval(sendPartial, 1000); }
+    },
     onSpeechEnd: (audio) => {
+      stopPartials();
       if (ws && ws.readyState === 1) { setState("PROCESSING"); ws.send(f32ToPcm16(audio).buffer); }
     },
-    onVADMisfire: () => { $("live").textContent = ""; if (state === "LISTENING") setState("IDLE"); },
+    onVADMisfire: () => { stopPartials(); $("live").textContent = ""; if (state === "LISTENING") setState("IDLE"); },
   });
   vadInst.start();
 }
@@ -142,7 +206,7 @@ $("typed").onsubmit = async (e) => {
   const t = $("typed-in").value.trim(); if (!t) return;
   if (!token) await login();
   if (!ws || ws.readyState > 1) await connect();
-  addMsg(t, true); $("typed-in").value = ""; stopSpeaking();
+  addMsg(t, true); $("typed-in").value = ""; bargeIn();
   ws.send(JSON.stringify({ type: "text", text: t }));
 };
 

@@ -110,7 +110,7 @@ describe("WebSocket /voice (F3 & A3)", () => {
 
     const replyP = nextJson(ws, (m) => m.type === "assistant_text");
     ws.send(JSON.stringify({ type: "text", text: "bonjour" }));
-    expect(await replyP).toEqual({ type: "assistant_text", text: "Voici votre solde." });
+    expect(await replyP).toMatchObject({ type: "assistant_text", text: "Voici votre solde.", turn: 1 });
     ws.close();
   });
 
@@ -246,6 +246,7 @@ describe("WebSocket /voice (F3 & A3)", () => {
     sock.close();
     sock.emit("message", Buffer.from(JSON.stringify({ type: "text", text: "quatre" })), false);
     await new Promise((r) => setTimeout(r, 100));
-    expect(calls).toBe(1);
+    // La fermeture vide la file ET interrompt le tour en cours avant tout appel LLM (plus de coût inutile).
+    expect(calls).toBe(0);
   });
 });

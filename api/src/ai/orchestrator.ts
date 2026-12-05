@@ -6,38 +6,54 @@ import type { Repo } from "../domain/repo.js";
 export type Block =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown };
+export interface LlmParams { system: string; tools: readonly unknown[]; messages: unknown[]; signal?: AbortSignal }
 export interface LlmClient {
-  create(p: { system: string; tools: readonly unknown[]; messages: unknown[] }): Promise<{ content: Block[]; stop_reason: string | null }>;
-  createStream?(
-    p: { system: string; tools: readonly unknown[]; messages: unknown[] },
-    onTextDelta: (delta: string) => void,
-  ): Promise<{ content: Block[]; stop_reason: string | null }>;
+  create(p: LlmParams): Promise<{ content: Block[]; stop_reason: string | null }>;
+  createStream?(p: LlmParams, onTextDelta: (delta: string) => void): Promise<{ content: Block[]; stop_reason: string | null }>;
 }
 export interface HistoryItem { role: "user" | "assistant"; content: string; opEpoch?: number }
+
+/**
+ * Cache de prompt : l'ordre de rendu est tools -> system -> messages. Un point de cache sur le bloc system
+ * couvre donc les outils ET le prompt système (figés tous les deux). À vérifier avec LLM_LOG_USAGE=1
+ * (cache_read > 0) : sous le minimum cacheable du modèle, le cache est ignoré sans erreur.
+ */
+export function llmRequestParams(model: string, system: string, tools: readonly unknown[], messages: unknown[], temperature?: number) {
+  return {
+    model, max_tokens: 700,
+    system: [{ type: "text" as const, text: system, cache_control: { type: "ephemeral" as const } }],
+    tools: tools as any, messages: messages as any,
+    ...(temperature !== undefined ? { temperature } : {}),
+  };
+}
 
 export function anthropicLlm(apiKey: string, model: string): LlmClient {
   const client = new Anthropic({ apiKey });
   const temp = process.env.LLM_TEMPERATURE ? Number(process.env.LLM_TEMPERATURE) : undefined;
-  const baseParams = (system: string, tools: readonly unknown[], messages: unknown[]) => ({
-    model, max_tokens: 700, system, tools: tools as any, messages: messages as any,
-    ...(temp !== undefined ? { temperature: temp } : {}),
-  });
+  const baseParams = (system: string, tools: readonly unknown[], messages: unknown[]) =>
+    llmRequestParams(model, system, tools, messages, temp);
+  const logUsage = (u: any) => {
+    if (process.env.LLM_LOG_USAGE === "1" && u)
+      console.log(`llm usage: in=${u.input_tokens} cache_read=${u.cache_read_input_tokens ?? 0} cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens}`);
+  };
   return {
-    async create({ system, tools, messages }) {
-      const res = await client.messages.create(baseParams(system, tools, messages));
+    async create({ system, tools, messages, signal }) {
+      const res = await client.messages.create(baseParams(system, tools, messages), signal ? { signal } : undefined);
+      logUsage(res.usage);
       return { content: res.content as unknown as Block[], stop_reason: res.stop_reason };
     },
-    async createStream({ system, tools, messages }, onTextDelta) {
-      const stream = client.messages.stream(baseParams(system, tools, messages));
+    async createStream({ system, tools, messages, signal }, onTextDelta) {
+      const stream = client.messages.stream(baseParams(system, tools, messages), signal ? { signal } : undefined);
       stream.on("text", (delta) => onTextDelta(delta));
       const res = await stream.finalMessage();
+      logUsage(res.usage);
       return { content: res.content as unknown as Block[], stop_reason: res.stop_reason };
     },
   };
 }
 
 export interface OrchestratorOpts { maxVoiceTransferMillimes: number; now?: () => number }
-export interface TurnResult { text: string; uiActions: UiAction[] }
+export interface TurnResult { text: string; uiActions: UiAction[]; interrupted?: boolean }
 
 const MAX_STEPS = 5;
 
@@ -57,6 +73,7 @@ export class Orchestrator {
     transcript: string,
     history: HistoryItem[] = [],
     onSentence?: (sentence: string) => void,
+    signal?: AbortSignal,
   ): Promise<TurnResult> {
     const epoch = await this.currentOpEpoch(userId);
     const userTranscripts = [
@@ -70,22 +87,39 @@ export class Orchestrator {
     // L'historique ne contient que du texte (jamais de blocs d'outils) : pas d'appariement cassé.
     const messages: unknown[] = [...history.slice(-10).map(({ role, content }) => ({ role, content })), { role: "user", content: transcript }];
 
+    const spoken: string[] = [];
+    const interrupted = (): TurnResult => ({
+      text: spoken.join(" ").trim(), uiActions: ctx.uiActions, interrupted: true,
+    });
+    const emit = (sentence: string) => { spoken.push(sentence); onSentence!(sentence); };
+
     for (let step = 0; step < MAX_STEPS; step++) {
+      if (signal?.aborted) return interrupted();
       let buf = "";
-      const res = this.llm.createStream && onSentence
-        ? await this.llm.createStream({ system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages }, (delta) => {
-            buf += delta;
-            const m = /^(.*?[.!?؟\n])(\s+|$)/.exec(buf);
-            if (m && m[1]!.trim()) {
-              onSentence(m[1]!.trim());
-              buf = buf.slice(m[0].length);
-            }
-          })
-        : await this.llm.create({ system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages });
+      const params = { system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages, ...(signal ? { signal } : {}) };
+      let res: Awaited<ReturnType<LlmClient["create"]>>;
+      try {
+        res = this.llm.createStream && onSentence
+          ? await this.llm.createStream(params, (delta) => {
+              if (signal?.aborted) return;
+              buf += delta;
+              const m = /^(.*?[.!?؟\n])(\s+|$)/.exec(buf);
+              if (m && m[1]!.trim()) {
+                emit(m[1]!.trim());
+                buf = buf.slice(m[0].length);
+              }
+            })
+          : await this.llm.create(params);
+      } catch (e) {
+        if (signal?.aborted) return interrupted();
+        throw e;
+      }
+      // Interruption pendant la génération : on n'exécute AUCUN outil demandé après coup.
+      if (signal?.aborted) return interrupted();
       messages.push({ role: "assistant", content: res.content });
       const uses = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
       if (res.stop_reason !== "tool_use" || uses.length === 0) {
-        if (onSentence && buf.trim()) onSentence(buf.trim());
+        if (onSentence && buf.trim()) emit(buf.trim());
         const text = res.content.filter((b) => b.type === "text").map((b: any) => b.text).join(" ").trim();
         return { text: text || "Désolé, je n'ai pas compris. Peux-tu répéter ?", uiActions: ctx.uiActions };
       }
