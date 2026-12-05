@@ -19,6 +19,7 @@ export interface ToolContext {
 
 const SCREENS = ["wallet", "history", "bills", "family", "goals", "stats", "qr"] as const;
 const OP_TTL_MS = 2 * 60 * 1000;
+const sanitizeLabel = (s: string) => s.replace(/[\u0000-\u001F\u007F]+/g, " ").trim().slice(0, 60);
 
 /** Liste FERMÉE. Aucun outil d'exécution financière n'existe ici : seulement "prepare_*". */
 export const TOOL_DEFS = [
@@ -55,8 +56,10 @@ export async function executeTool(ctx: ToolContext, name: string, rawInput: unkn
   switch (key) {
     case "get_balance":
       return { balance_millimes: await ctx.repo.getBalance(ctx.userId) };
-    case "list_transactions":
-      return { transactions: await ctx.repo.listTransactions(ctx.userId, input.limit) };
+    case "list_transactions": {
+      const txs = await ctx.repo.listTransactions(ctx.userId, input.limit);
+      return { transactions: txs.map((t) => ({ ...t, counterparty: sanitizeLabel(t.counterparty) })) };
+    }
     case "get_spending_summary": {
       const days = input.period === "week" ? 7 : 30;
       const s = await ctx.repo.spendingSince(ctx.userId, ctx.now() - days * 86_400_000);
@@ -98,7 +101,7 @@ async function prepareTransfer(ctx: ToolContext, recipientQuery: string, amount:
   const contacts = await ctx.repo.findContacts(ctx.userId, recipientQuery);
   if (contacts.length === 0) return { status: "recipient_not_found" };
   if (contacts.length > 1)
-    return { status: "needs_clarification", reason: "ambiguous_recipient", options: contacts.map((c) => c.displayName) };
+    return { status: "needs_clarification", reason: "ambiguous_recipient", options: contacts.map((c) => sanitizeLabel(c.displayName)) };
   const rcpt = contacts[0]!;
 
   const balance = await ctx.repo.getBalance(ctx.userId);
@@ -113,6 +116,6 @@ async function prepareTransfer(ctx: ToolContext, recipientQuery: string, amount:
   ctx.uiActions.push({ type: "confirmation", operation: {
     id: op.id, recipientName: op.recipientName, amountMillimes: op.amountMillimes,
     feeMillimes: op.feeMillimes, risk: op.risk, expiresAt: op.expiresAt } });
-  return { status: "pending_confirmation", recipient: rcpt.displayName, amount: formatDT(amount), risk,
+  return { status: "pending_confirmation", recipient: sanitizeLabel(rcpt.displayName), amount: formatDT(amount), risk,
     note: "NON EXÉCUTÉ. En attente de la confirmation de l'utilisateur sur l'écran." };
 }
