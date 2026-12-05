@@ -60,7 +60,7 @@ function bargeIn() {
 
 // ---------- réseau ----------
 async function login() {
-  const r = await fetch("/dev/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: "u_demo" }) });
+  const r = await fetch("/dev/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: new URLSearchParams(location.search).get("user") || "u_demo" }) });
   if (!r.ok) throw new Error("login");
   token = (await r.json()).token;
 }
@@ -99,11 +99,51 @@ function connect() {
 function handleAction(a) {
   if (a.type === "navigate") addMsg(`→ Écran « ${a.screen} » (navigation à brancher sur votre routeur)`, false);
   if (a.type === "confirmation") showConfirm(a.operation);
+  if (a.type === "qr") showQr(a.request);
 }
+const PERIODS = { daily: "par jour", weekly: "par semaine", monthly: "par mois", per_transaction: "par paiement" };
+function describeOp(op) {
+  const amt = fmtDT(op.amountMillimes);
+  switch (op.type) {
+    case "BILL_PAYMENT": return { title: "Confirmer le paiement de la facture", amount: amt, target: op.recipientName, done: `C'est payé : ${op.recipientName}, ${amt}.` };
+    case "CHILD_ALLOWANCE": return { title: "Confirmer l'argent de poche", amount: amt, target: "pour " + op.recipientName, done: `C'est fait : ${amt} versés à ${op.recipientName}.` };
+    case "CHILD_LIMIT": {
+      const d = op.details || {};
+      const lim = d.limitMillimes == null ? "aucun plafond" : `${fmtDT(d.limitMillimes)} ${PERIODS[d.period] || ""}`;
+      return { title: "Confirmer le plafond", amount: lim, target: "pour " + op.recipientName, done: `Plafond de ${op.recipientName} mis à jour : ${lim}.` };
+    }
+    case "CHILD_FREEZE": {
+      const f = op.details && op.details.frozen;
+      return { title: f ? "Confirmer le gel des paiements" : "Confirmer la réactivation", amount: f ? "Paiements bloqués" : "Paiements réactivés",
+        target: op.recipientName, done: f ? `Les paiements de ${op.recipientName} sont bloqués.` : `Les paiements de ${op.recipientName} sont réactivés.` };
+    }
+    default: return { title: "Confirmer le transfert", amount: amt, target: "à " + op.recipientName, done: `C'est fait : ${amt} envoyés à ${op.recipientName}.` };
+  }
+}
+let qrPoll = null;
+function showQr(req) {
+  $("q-amount").textContent = fmtDT(req.amountMillimes);
+  $("q-ref").textContent = "Référence : " + req.payload;
+  $("q-status").textContent = "En attente de paiement — l'argent n'est pas encore reçu.";
+  $("qr").hidden = false;
+  clearInterval(qrPoll);
+  // Statut lu sur le serveur : seul un paiement vérifié côté backend fait foi.
+  qrPoll = setInterval(async () => {
+    const r = await fetch(`/payment-requests/${encodeURIComponent(req.id)}`, { headers: { authorization: "Bearer " + token } });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j.status === "paid") { $("q-status").textContent = "Paiement reçu (confirmé par le serveur)."; clearInterval(qrPoll); }
+    else if (j.status === "expired") { $("q-status").textContent = "Demande expirée."; clearInterval(qrPoll); }
+  }, 3000);
+}
+$("q-close").onclick = () => { clearInterval(qrPoll); $("qr").hidden = true; };
+
 function showConfirm(op) {
   pendingOp = op; idemKey = crypto.randomUUID();
-  $("c-amount").textContent = fmtDT(op.amountMillimes);
-  $("c-to").textContent = "à " + op.recipientName;
+  const v = describeOp(op);
+  $("c-title").textContent = v.title;
+  $("c-amount").textContent = v.amount;
+  $("c-to").textContent = v.target;
   $("c-pin").value = ""; $("confirm").hidden = false;
   clearInterval(countdown);
   const tick = () => {
@@ -126,10 +166,10 @@ $("c-ok").onclick = async () => {
     const r = await fetch(`/operations/${pendingOp.id}/confirm`, { method: "POST",
       headers: { authorization: "Bearer " + token, "idempotency-key": idemKey, "x-dev-pin": $("c-pin").value } });
     const j = await r.json();
-    const to = pendingOp.recipientName, amt = fmtDT(pendingOp.amountMillimes);
-    if (r.ok) { hideConfirm(); const t = `C'est fait : ${amt} envoyés à ${to}. Nouveau solde : ${fmtDT(j.newBalanceMillimes)}.`; addMsg(t, false); speak(t); }
+    const v = describeOp(pendingOp);
+    if (r.ok) { hideConfirm(); const t = `${v.done} Nouveau solde : ${fmtDT(j.newBalanceMillimes)}.`; addMsg(t, false); speak(t); }
     else {
-      const why = { device_auth_failed: "Authentification refusée.", insufficient_funds: "Solde insuffisant.", expired: "La demande a expiré." }[j.error] || "Opération refusée (" + j.error + ").";
+      const why = { device_auth_failed: "Authentification refusée.", insufficient_funds: "Solde insuffisant.", expired: "La demande a expiré.", bill_already_paid: "Cette facture est déjà payée.", bill_amount_changed: "Le montant de la facture a changé." }[j.error] || "Opération refusée (" + j.error + ").";
       addMsg(why, false); if (r.status !== 403) hideConfirm();
     }
   } finally { $("c-ok").disabled = false; }

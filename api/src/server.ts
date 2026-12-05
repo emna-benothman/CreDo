@@ -78,6 +78,15 @@ export async function buildApp(deps: AppDeps) {
       return { status: "executed", txId: r.txId, newBalanceMillimes: r.newBalanceMillimes };
     });
 
+  // Suivi d'une demande de paiement QR (propriétaire uniquement). Seul le statut serveur fait foi.
+  app.get<{ Params: { id: string } }>("/payment-requests/:id", async (req, reply) => {
+    const userId = userFrom(req.headers.authorization);
+    if (!userId) return reply.code(401).send({ error: "unauthorized" });
+    const r = await deps.repo.getPaymentRequest?.(req.params.id);
+    if (!r || r.userId !== userId) return reply.code(404).send({ error: "not_found" });
+    return { id: r.id, status: r.status, amountMillimes: r.amountMillimes, expiresAt: r.expiresAt };
+  });
+
   app.post("/operations/cancel", async (req, reply) => {
     const userId = userFrom(req.headers.authorization);
     if (!userId) return reply.code(401).send({ error: "unauthorized" });

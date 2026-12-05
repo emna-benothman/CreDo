@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { SYSTEM_PROMPT } from "./systemPrompt.js";
-import { TOOL_DEFS, executeTool, type ToolContext, type UiAction } from "./tools.js";
+import { SYSTEM_PROMPT, CHILD_SYSTEM_PROMPT } from "./systemPrompt.js";
+import { toolDefsFor, executeTool, type ToolContext, type UiAction } from "./tools.js";
 import type { Repo } from "../domain/repo.js";
 
 export type Block =
@@ -80,8 +80,12 @@ export class Orchestrator {
       ...history.filter((h) => h.role === "user" && (h.opEpoch ?? 0) === epoch).map((h) => h.content),
       transcript,
     ].slice(-3);
+    // Le rôle vient du backend, jamais du modèle ni du client.
+    const accountKind = (await this.repo.getAccountKind?.(userId)) ?? "adult";
+    const system = accountKind === "child" ? CHILD_SYSTEM_PROMPT : SYSTEM_PROMPT;
+    const tools = toolDefsFor(accountKind);
     const ctx: ToolContext = {
-      userId, transcript, userTranscripts, repo: this.repo, maxVoiceTransferMillimes: this.opts.maxVoiceTransferMillimes,
+      userId, accountKind, transcript, userTranscripts, repo: this.repo, maxVoiceTransferMillimes: this.opts.maxVoiceTransferMillimes,
       now: this.opts.now ?? Date.now, uiActions: [],
     };
     // L'historique ne contient que du texte (jamais de blocs d'outils) : pas d'appariement cassé.
@@ -96,7 +100,7 @@ export class Orchestrator {
     for (let step = 0; step < MAX_STEPS; step++) {
       if (signal?.aborted) return interrupted();
       let buf = "";
-      const params = { system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages, ...(signal ? { signal } : {}) };
+      const params = { system, tools, messages, ...(signal ? { signal } : {}) };
       let res: Awaited<ReturnType<LlmClient["create"]>>;
       try {
         res = this.llm.createStream && onSentence

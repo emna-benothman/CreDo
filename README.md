@@ -27,6 +27,18 @@ Le champ texte permet de tester sans micro. PIN de confirmation de dev : `1234`.
 - **Mesures** : un message `timing` par tour (`sttMs`, `firstSentenceMs`, `firstAudioMs`, `totalMs`), lisible dans `window.__timings`.
   Objectif : `firstAudioMs` P95 < 1 500 ms.
 
+## Factures, QR et CreDo Family par la voix (étape 2)
+Toutes les opérations restent **préparées** par l'IA puis **confirmées** par l'humain (`/operations/:id/confirm`), qui revérifie tout sous verrou.
+- **Factures** : `list_bills`, `prepare_bill_payment`. Le montant vient de la facture ; un montant prononcé différent déclenche une clarification.
+  Les factures de démo sont **fictives** (`source: "dev"`) et l'assistant doit le dire : aucune intégration STEG / SONEDE / opérateur n'existe.
+- **QR pour recevoir** : `prepare_qr_request` crée une demande (10 min). Le statut se lit sur `GET /payment-requests/:id` ; afficher le QR ne vaut jamais paiement.
+- **Famille (parent)** : `get_children_overview`, `get_child_spending`, `prepare_child_allowance`, `prepare_child_limit` (un plafond par appel),
+  `prepare_child_freeze`. « mon fils », « weldi », « بنتي » désignent l'enfant s'il n'y en a qu'un. Le lien parent-enfant est revérifié à la confirmation.
+- **Plafonds appliqués côté serveur** (`MemoryRepo.chargeChild`) : gel, par paiement, 24 h / 7 j / 30 j glissants, solde alloué.
+- **Session enfant** : prompt « CreDo Junior » et outils restreints (consulter, naviguer, QR pour recevoir), filtrés **côté serveur** par le type de compte.
+  Démo : `http://127.0.0.1:3000/?user=c_yassine`.
+- Pas encore fait : approbation parentale au-delà d'un seuil, paiement d'un QR scanné, allocations récurrentes.
+
 ## Ce qui est fait et testé (automatiquement)
 - `normalizeAmounts` (`domain/amounts.ts`) : chiffres (latins et arabo-indiens), français en lettres, derja romanisé et arabe (alphabet arabe) ; ambigu => redemande. Les phrases sans montant ou ambiguës déclenchent une clarification (`needs_clarification`). 180+ tests.
 - Garde-fous de l'orchestrateur : outil inexistant, `userId` injecté, montant LLM ≠ montant entendu, « mille dinars », deux « Ahmed »,
@@ -43,7 +55,7 @@ Le champ texte permet de tester sans micro. PIN de confirmation de dev : `1234`.
 2. **DeviceAuth WebAuthn/passkeys** à la place du PIN de dev (`api/src/auth/token.ts`), et vraie authentification utilisateur (remplace `/dev/login`).
 3. Héberger soi-même les assets VAD/ONNX et ajouter une CSP ; HTTPS ; secrets via gestionnaire de secrets.
 4. Moteur de fraude réel, journal d'audit, KYC/AML, validation BCT/INPDP, tests d'intrusion.
-5. Fonctions non incluses : QR, factures (STEG/SONEDE), Family, biométrie vocale (prévues après, comme signal de risque jamais seul).
+5. Intégrations factures réelles (STEG/SONEDE/opérateurs : partenariats à obtenir), paiement d'un QR scanné, biométrie vocale (prévue comme signal de risque, jamais seule).
 
 ## Structure
 ```

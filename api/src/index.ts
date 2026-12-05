@@ -39,6 +39,19 @@ repo.devSpend("u_demo", 45_000, "Supermarché", "courses", Date.now() - 3 * 86_4
 repo.devAddContact("u_demo", { id: "u_ahmed_b", displayName: "Ahmed Ben Salah" });
 repo.devAddContact("u_demo", { id: "u_ahmed_t", displayName: "Ahmed Trabelsi" });
 repo.devAddContact("u_demo", { id: "u_sarra", displayName: "Sarra" });
+// Factures FICTIVES (source "dev") : aucune intégration STEG/SONEDE/opérateur n'existe encore.
+const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+repo.devAddBill({ id: "bill_steg_1", userId: "u_demo", provider: "STEG", category: "electricite", reference: "DEMO-STEG-001", amountMillimes: 87_450, dueDate: inDays(6) });
+repo.devAddBill({ id: "bill_sonede_1", userId: "u_demo", provider: "SONEDE", category: "eau", reference: "DEMO-SONEDE-001", amountMillimes: 32_100, dueDate: inDays(12) });
+repo.devAddBill({ id: "bill_net_1", userId: "u_demo", provider: "Fournisseur Internet (démo)", category: "internet", reference: "DEMO-NET-001", amountMillimes: 45_000, dueDate: inDays(3) });
+// Famille de démonstration
+repo.devAddChild({ id: "c_yassine", parentId: "u_demo", displayName: "Yassine", relation: "son" });
+repo.devAddChild({ id: "c_lina", parentId: "u_demo", displayName: "Lina", relation: "daughter",
+  limits: { dailyMillimes: 10_000, weeklyMillimes: 40_000, monthlyMillimes: 120_000, perTransactionMillimes: null } });
+repo.devCredit("c_yassine", 25_000);
+repo.devCredit("c_lina", 30_000);
+await repo.chargeChild("c_lina", "Librairie", "école", 6_500);
+await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
 
 const stt: SttProvider[] = [new OpenAICompatibleStt("primary", env.STT_PRIMARY_URL, env.STT_PRIMARY_KEY, env.STT_PRIMARY_MODEL)];
 if (env.STT_SECONDARY_URL && env.STT_SECONDARY_MODEL)
@@ -48,7 +61,7 @@ if (env.STT_TERTIARY_URL && env.STT_TERTIARY_MODEL)
 
 const app = await buildApp({
   repo, sessionSecret: env.SESSION_SECRET, deviceAuth: new DevPinDeviceAuth(env.DEV_CONFIRM_PIN),
-  devLoginUsers: ["u_demo"],
+  devLoginUsers: ["u_demo", "c_yassine"], // c_yassine = session ENFANT de démonstration
   webRoot: fileURLToPath(new URL("../../web/", import.meta.url)),
   ...(env.FEEDBACK_LOG_PATH ? { onFeedback: async (e) => { await appendFile(env.FEEDBACK_LOG_PATH, JSON.stringify(e) + "\n", "utf8"); } } : {}),
   voice: {
