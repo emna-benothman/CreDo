@@ -221,7 +221,7 @@ function csvCell(v) {
 $("consent").onchange = () => {
   const ok = $("consent").checked;
   $("btn-rec").disabled = !ok;
-  $("rec-status").textContent = ok ? "Prêt à enregistrer." : "Cochez le consentement pour activer le micro.";
+  $("rec-status").textContent = ok ? "Prêt à enregistrer." : "Prêt";
 };
 $("regen-id").onclick = () => {
   $("speaker-id").value = randomSpeakerId();
@@ -329,6 +329,7 @@ $("btn-export").onclick = () => {
   a.click();
 };
 
+$("rec-status").textContent = "Prêt";
 $("speaker-id").value = localStorage.getItem("credo_speaker_id") || randomSpeakerId();
 localStorage.setItem("credo_speaker_id", $("speaker-id").value);
 loadPrompts();
