@@ -1,0 +1,74 @@
+import Fastify from "fastify";
+import rateLimit from "@fastify/rate-limit";
+import websocket from "@fastify/websocket";
+import fastifyStatic from "@fastify/static";
+import { z } from "zod";
+import type { Repo } from "./domain/repo.js";
+import { signToken, verifyToken, type DeviceAuth } from "./auth/token.js";
+import { attachVoiceSession, type VoiceDeps } from "./voice/session.js";
+
+export interface AppDeps {
+  repo: Repo;
+  sessionSecret: string;
+  deviceAuth: DeviceAuth;
+  voice?: Omit<VoiceDeps, "authenticate">;
+  devLoginUsers?: string[];   // non vide => active POST /dev/login (jamais en production)
+  webRoot?: string;
+}
+
+export async function buildApp(deps: AppDeps) {
+  const app = Fastify({ logger: false, bodyLimit: 64 * 1024 });
+  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+
+  app.addHook("onSend", async (_req, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Cache-Control", "no-store");
+  });
+
+  const userFrom = (auth: unknown): string | null => {
+    const m = /^Bearer (.+)$/.exec(String(auth ?? ""));
+    return m ? verifyToken(m[1]!, deps.sessionSecret) : null;
+  };
+
+  app.get("/health", async () => ({ ok: true }));
+
+  if (deps.devLoginUsers?.length) {
+    if (process.env.NODE_ENV === "production") throw new Error("/dev/login interdit en production");
+    const allowed = new Set(deps.devLoginUsers);
+    app.post("/dev/login", async (req, reply) => {
+      const b = z.object({ userId: z.string() }).safeParse(req.body);
+      if (!b.success || !allowed.has(b.data.userId)) return reply.code(400).send({ error: "bad_request" });
+      return { token: signToken(b.data.userId, deps.sessionSecret, 3600) };
+    });
+  }
+
+  const idemSchema = z.string().min(8).max(100);
+
+  // Seul point d'exécution financière. L'IA n'a aucun moyen de l'appeler.
+  app.post<{ Params: { id: string } }>("/operations/:id/confirm", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const userId = userFrom(req.headers.authorization);
+      if (!userId) return reply.code(401).send({ error: "unauthorized" });
+      if (!(await deps.deviceAuth.verify(userId, req.headers))) return reply.code(403).send({ error: "device_auth_failed" });
+      const key = idemSchema.safeParse(req.headers["idempotency-key"]);
+      if (!key.success) return reply.code(400).send({ error: "idempotency_key_required" });
+      const r = await deps.repo.confirmPending(userId, req.params.id, key.data);
+      if (!r.ok) return reply.code(r.reason === "not_found" ? 404 : 409).send({ error: r.reason });
+      return { status: "executed", txId: r.txId, newBalanceMillimes: r.newBalanceMillimes };
+    });
+
+  app.post("/operations/cancel", async (req, reply) => {
+    const userId = userFrom(req.headers.authorization);
+    if (!userId) return reply.code(401).send({ error: "unauthorized" });
+    return { cancelled: await deps.repo.cancelPending(userId) };
+  });
+
+  if (deps.voice) {
+    await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
+    const voice: VoiceDeps = { ...deps.voice, authenticate: (t) => verifyToken(t, deps.sessionSecret) };
+    app.get("/voice", { websocket: true }, (socket) => attachVoiceSession(socket, voice));
+  }
+  if (deps.webRoot) await app.register(fastifyStatic, { root: deps.webRoot });
+  return app;
+}

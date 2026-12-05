@@ -1,0 +1,33 @@
+:root{--bg:#07090f;--fg:#eef1f8;--mut:#8b93a7;--card:#10141f;--line:#1d2335;--acc:#5b8cff;--ok:#2fd39a;--warn:#ffb454}
+@media (prefers-color-scheme:light){:root{--bg:#f4f6fb;--fg:#0e1220;--mut:#5d667d;--card:#fff;--line:#dfe4f0}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:radial-gradient(900px 600px at 50% -10%,#1a2550 0%,var(--bg) 60%);color:var(--fg);
+  font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;margin:0;letter-spacing:.3px}h1 span{color:var(--acc)}
+.badge{font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.badge.on{color:var(--ok);border-color:var(--ok)}
+.stage{text-align:center;margin-top:8px}
+#orb{width:min(70vw,300px);height:auto}
+#status{margin:0;font-weight:600}
+.live{min-height:1.5em;color:var(--mut);margin:4px 0 0;font-size:15px}
+.log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0;min-height:80px}
+.msg{max-width:88%;padding:10px 14px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
+.msg.me{align-self:flex-end;background:var(--acc);color:#fff;border-color:transparent}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:12px;box-shadow:0 10px 40px #0004}
+.card-title{color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.8px}
+.amount{font-size:40px;font-weight:700;margin:6px 0 0}.to{font-size:18px}.meta{color:var(--mut);font-size:13px;margin:6px 0 10px}
+.pin{display:block;font-size:13px;color:var(--mut)}
+.pin input{display:block;width:100%;margin-top:4px}
+input{background:transparent;border:1px solid var(--line);color:var(--fg);border-radius:12px;padding:12px;font-size:16px}
+.row{display:flex;gap:10px;margin-top:12px}.row button{flex:1}
+button{border:0;border-radius:12px;padding:12px 16px;font-size:16px;font-weight:600;background:var(--acc);color:#fff;cursor:pointer}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--fg)}
+button:disabled{opacity:.5}
+.hint{font-size:12px;color:var(--mut);margin:10px 0 0}
+footer{display:flex;flex-direction:column;gap:10px}
+.primary{padding:16px;font-size:17px}
+#typed{display:flex;gap:8px}#typed input{flex:1}
+[hidden]{display:none!important}

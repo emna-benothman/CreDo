@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.wav
+ml/data/
+ml/checkpoints/
+dist/
