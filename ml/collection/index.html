@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CreDo Voice — Collecte STT Derja</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>CreDo <span>Collecte STT</span></h1>
+    <div id="progress" class="badge">0 enregistrés</div>
+  </header>
+
+  <section class="card" id="consent-card">
+    <h2>1. Consentement &amp; Profil anonyme</h2>
+    <p class="legal">
+      Vos enregistrements vocaux servent <strong>uniquement</strong> à améliorer la reconnaissance vocale (STT) en derja tunisien pour CreDo.
+      Aucun compte, aucun nom réel et aucun numéro de téléphone ne sont collectés. Un identifiant aléatoire est généré localement.
+      Vous pouvez supprimer toutes vos données à tout moment sur cet appareil ou demander leur suppression en communiquant votre identifiant anonyme.
+    </p>
+    <label class="consent-row">
+      <input type="checkbox" id="consent">
+      <span>J'accepte librement l'enregistrement de ma voix pour l'entraînement STT CreDo et j'ai compris que je peux demander la suppression de mes données.</span>
+    </label>
+
+    <div class="grid">
+      <label>ID locuteur anonyme
+        <div class="id-row">
+          <input id="speaker-id" readonly>
+          <button type="button" id="regen-id" class="ghost">Nouvel ID</button>
+        </div>
+      </label>
+      <label>Région
+        <select id="region">
+          <option value="grand_tunis">Grand Tunis</option>
+          <option value="sahel">Sahel (Sousse / Monastir / Mahdia)</option>
+          <option value="sfax">Sfax</option>
+          <option value="nord_est">Nord-Est (Cap Bon / Bizerte)</option>
+          <option value="nord_ouest">Nord-Ouest</option>
+          <option value="centre">Centre (Kairouan / Kasserine / Sidi Bouzid)</option>
+          <option value="sud">Sud (Gabès / Gafsa / Médenine / Tataouine)</option>
+          <option value="diaspora">Diaspora</option>
+        </select>
+      </label>
+      <label>Tranche d'âge
+        <select id="age-group">
+          <option value="18-25">18 – 25 ans</option>
+          <option value="26-35">26 – 35 ans</option>
+          <option value="36-50">36 – 50 ans</option>
+          <option value="51+">51+ ans</option>
+        </select>
+      </label>
+      <label>Genre
+        <select id="gender">
+          <option value="F">Femme</option>
+          <option value="M">Homme</option>
+          <option value="NP">Préfère ne pas dire</option>
+        </select>
+      </label>
+      <label>Condition acoustique (double condition)
+        <select id="condition">
+          <option value="calme">Calme (intérieur silencieux)</option>
+          <option value="bruit_rue">Bruit — Rue</option>
+          <option value="bruit_cafe">Bruit — Café</option>
+          <option value="bruit_voiture">Bruit — Voiture</option>
+        </select>
+      </label>
+      <label>Mode de collecte
+        <select id="mode-filter">
+          <option value="all">Tout (phrases lues + parole libre)</option>
+          <option value="read">Phrases à lire uniquement</option>
+          <option value="free">Parole libre (scénarios) uniquement</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="card" id="prompt-card">
+    <div class="meta-bar">
+      <span id="p-id" class="pill">P001</span>
+      <span id="p-mode" class="pill">Lecture</span>
+      <span id="p-intent" class="pill">get_balance</span>
+    </div>
+    <div id="p-main" class="prompt-main">Chargement…</div>
+    <div id="p-sub" class="prompt-sub" dir="auto"></div>
+    <div id="free-note-wrap" hidden>
+      <label>Transcription approximative (optionnel en parole libre, sans nom réel ni tél.)
+        <input id="free-note" maxlength="220" placeholder="Ce que vous avez dit en vos mots…">
+      </label>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="btn-rec" class="primary" disabled>Enregistrer</button>
+      <button type="button" id="btn-redo" class="ghost" disabled>Refaire</button>
+      <button type="button" id="btn-save" disabled>Valider &amp; Suivant</button>
+    </div>
+    <div class="nav-row">
+      <button type="button" id="btn-prev" class="ghost">← Précédent</button>
+      <span id="rec-status" class="status">Cochez le consentement pour activer le micro.</span>
+      <button type="button" id="btn-next" class="ghost">Passer →</button>
+    </div>
+    <audio id="player" controls hidden></audio>
+  </section>
+
+  <section class="card actions">
+    <button type="button" id="btn-export" disabled>Exporter WAV 16 kHz + CSV (.zip)</button>
+    <button type="button" id="btn-wipe" class="danger">Supprimer toutes mes données</button>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
