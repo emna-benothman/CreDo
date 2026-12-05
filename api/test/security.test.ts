@@ -202,6 +202,53 @@ describe("le LLM ne peut jamais déplacer d'argent", () => {
     expect(repo.ledgerSize()).toBe(before);
     expect(await repo.getBalance(U)).toBe(100_000);
   });
+
+  it("C2(a): un montant dit avant une opération créée/confirmée ou annulée ne peut pas être réutilisé", async () => {
+    // 1) Opération préparée puis confirmée au tour 1
+    const r1 = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 20_000 } }])
+      .handle(U, "envoie 20 dinars à Sarra");
+    const op1 = (r1.uiActions.find((a) => a.type === "confirmation") as any).operation;
+    expect((await repo.confirmPending(U, op1.id, "key-c2-conf-1")).ok).toBe(true);
+
+    // Tour 2 sans montant : l'historique du tour 1 ne doit plus compter
+    const r2 = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 20_000 } }])
+      .handle(U, "envoie encore à Sarra", [
+        { role: "user", content: "envoie 20 dinars à Sarra", opEpoch: 0 },
+        { role: "assistant", content: "J'ai préparé 20 DT à Sarra." },
+      ]);
+    expect(r2.uiActions).toHaveLength(0);
+
+    // 2) Même chose après annulation
+    const epochBeforeCancel = await repo.getOpEpoch(U);
+    const r3 = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 10_000 } }])
+      .handle(U, "envoie 10 dinars à Sarra");
+    expect(r3.uiActions.some((a) => a.type === "confirmation")).toBe(true);
+    await repo.cancelPending(U);
+    const r4 = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 10_000 } }])
+      .handle(U, "finalement renvoie à Sarra", [
+        { role: "user", content: "envoie 10 dinars à Sarra", opEpoch: epochBeforeCancel },
+      ]);
+    expect(r4.uiActions).toHaveLength(0);
+  });
+
+  it("C2(b): flux multi-tours Ahmed reste valide même après une opération confirmée précédente", async () => {
+    const r0 = await orch([{ name: "prepare_transfer", input: { recipient_query: "Sarra", amount_millimes: 10_000 } }])
+      .handle(U, "envoie 10 dinars à Sarra");
+    const op0 = (r0.uiActions.find((a) => a.type === "confirmation") as any).operation;
+    await repo.confirmPending(U, op0.id, "key-c2-prev-1");
+
+    const epochNow = await repo.getOpEpoch(U);
+    const rAmbig = await orch([{ name: "prepare_transfer", input: { recipient_query: "Ahmed", amount_millimes: 20_000 } }])
+      .handle(U, "envoie 20 dinars à Ahmed");
+    expect(rAmbig.uiActions).toHaveLength(0);
+
+    const rClarified = await orch([{ name: "prepare_transfer", input: { recipient_query: "Ahmed Ben Salah", amount_millimes: 20_000 } }])
+      .handle(U, "Ahmed Ben Salah", [
+        { role: "user", content: "envoie 20 dinars à Ahmed", opEpoch: epochNow },
+        { role: "assistant", content: "Ahmed Ben Salah ou Ahmed Trabelsi ?" },
+      ]);
+    expect(rClarified.uiActions.some((a) => a.type === "confirmation")).toBe(true);
+  });
 });
 
 describe("confirmation et ledger", () => {

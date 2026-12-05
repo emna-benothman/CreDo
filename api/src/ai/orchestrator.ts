@@ -9,7 +9,7 @@ export type Block =
 export interface LlmClient {
   create(p: { system: string; tools: readonly unknown[]; messages: unknown[] }): Promise<{ content: Block[]; stop_reason: string | null }>;
 }
-export interface HistoryItem { role: "user" | "assistant"; content: string }
+export interface HistoryItem { role: "user" | "assistant"; content: string; opEpoch?: number }
 
 export function anthropicLlm(apiKey: string, model: string): LlmClient {
   const client = new Anthropic({ apiKey });
@@ -33,9 +33,14 @@ const MAX_STEPS = 5;
 export class Orchestrator {
   constructor(private llm: LlmClient, private repo: Repo, private opts: OrchestratorOpts) {}
 
+  async currentOpEpoch(userId: string): Promise<number> {
+    return (await this.repo.getOpEpoch?.(userId)) ?? 0;
+  }
+
   async handle(userId: string, transcript: string, history: HistoryItem[] = []): Promise<TurnResult> {
+    const epoch = await this.currentOpEpoch(userId);
     const userTranscripts = [
-      ...history.filter((h) => h.role === "user").map((h) => h.content),
+      ...history.filter((h) => h.role === "user" && (h.opEpoch ?? 0) === epoch).map((h) => h.content),
       transcript,
     ].slice(-3);
     const ctx: ToolContext = {
@@ -43,7 +48,7 @@ export class Orchestrator {
       now: this.opts.now ?? Date.now, uiActions: [],
     };
     // L'historique ne contient que du texte (jamais de blocs d'outils) : pas d'appariement cassé.
-    const messages: unknown[] = [...history.slice(-10), { role: "user", content: transcript }];
+    const messages: unknown[] = [...history.slice(-10).map(({ role, content }) => ({ role, content })), { role: "user", content: transcript }];
 
     for (let step = 0; step < MAX_STEPS; step++) {
       const res = await this.llm.create({ system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages });

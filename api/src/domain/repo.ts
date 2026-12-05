@@ -28,4 +28,6 @@ export interface Repo {
   cancelPending(userId: string): Promise<number>;
   /** Atomique : verrou, vérifications, écritures du ledger. Idempotent par (userId, key). */
   confirmPending(userId: string, id: string, idempotencyKey: string): Promise<ConfirmResult>;
+  /** Compteur monotone incrémenté à chaque création, confirmation ou annulation d'opération. */
+  getOpEpoch?(userId: string): Promise<number>;
 }

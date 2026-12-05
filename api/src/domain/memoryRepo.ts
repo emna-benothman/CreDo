@@ -17,8 +17,16 @@ export class MemoryRepo implements Repo {
   private pending = new Map<string, PendingOp>();
   private idem = new Map<string, Map<string, { opId: string; result: ConfirmResult }>>();
   private contacts = new Map<string, Contact[]>();
+  private opEpochs = new Map<string, number>();
   private lock: Promise<unknown> = Promise.resolve();
   constructor(private now: () => number = Date.now) {}
+
+  private bumpOpEpoch(userId: string) {
+    this.opEpochs.set(userId, (this.opEpochs.get(userId) ?? 0) + 1);
+  }
+  async getOpEpoch(userId: string) {
+    return this.opEpochs.get(userId) ?? 0;
+  }
 
   private exclusive<T>(fn: () => T): Promise<T> {
     const run = this.lock.then(() => fn());
@@ -96,6 +104,7 @@ export class MemoryRepo implements Repo {
       for (const p of this.pending.values()) if (p.userId === op.userId && p.status === "pending") p.status = "cancelled";
       const full: PendingOp = { ...op, id: `op_${randomUUID()}`, status: "pending" };
       this.pending.set(full.id, full);
+      this.bumpOpEpoch(op.userId);
       return full;
     });
   }
@@ -109,6 +118,7 @@ export class MemoryRepo implements Repo {
     return this.exclusive(() => {
       let n = 0;
       for (const p of this.pending.values()) if (p.userId === userId && p.status === "pending") { p.status = "cancelled"; n++; }
+      if (n > 0) this.bumpOpEpoch(userId);
       return n;
     });
   }
@@ -129,6 +139,7 @@ export class MemoryRepo implements Repo {
       if (this.bal(userId) < op.amountMillimes + op.feeMillimes) return { ok: false, reason: "insufficient_funds" };
       const txId = this.post(userId, op.recipientId, userId, op.recipientName, op.amountMillimes, "transfert");
       op.status = "confirmed";
+      this.bumpOpEpoch(userId);
       const result: ConfirmResult = { ok: true, txId, newBalanceMillimes: this.bal(userId) };
       userIdem.set(key, { opId: id, result });
       return result;

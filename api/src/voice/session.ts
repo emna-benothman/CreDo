@@ -60,9 +60,10 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     if (disagreement) return speakAndReply("J'ai entendu deux montants différents. Peux-tu répéter le montant ?");
     if (confidence !== null && confidence < deps.sttMinConfidence)
       return speakAndReply("Je n'ai pas bien compris. Peux-tu répéter ?");
+    const opEpoch = await deps.orchestrator.currentOpEpoch(userId!);
     const r = await deps.orchestrator.handle(userId!, text, history);
     if (closed) return;
-    history = [...history, { role: "user" as const, content: text }, { role: "assistant" as const, content: r.text }].slice(-12);
+    history = [...history, { role: "user" as const, content: text, opEpoch }, { role: "assistant" as const, content: r.text, opEpoch }].slice(-12);
     await speakAndReply(r.text, r.uiActions);
   }
 
