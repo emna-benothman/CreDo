@@ -191,6 +191,34 @@ describe("Voix locale et chaîne de secours", () => {
     expect((await chain.synthesize("x")).data.toString()).toBe("RIFFbackup"); // locale en 503 -> secours
     await expect(new FallbackTts([{ synthesize: async () => { throw new Error("A"); } }]).synthesize("x")).rejects.toThrow("A");
   });
+
+  it("voix tunisienne Azure (ar-TN) : SSML échappé, en relais quand Gemini n'a plus de quota", async () => {
+    const { AzureTts, FallbackTts, GeminiTts } = await import("../src/tts/provider.js");
+    const seen: { url: string; init: any }[] = [];
+    let status = 200;
+    const azFetch = (async (url: any, init: any) => {
+      seen.push({ url: String(url), init });
+      return new Response(Buffer.from("ID3azure"), { status, headers: { "content-type": "audio/mpeg" } });
+    }) as typeof fetch;
+    const azure = new AzureTts("k", "westeurope", "ar-TN-HediNeural", azFetch);
+    const out = await azure.synthesize("عندك 5 < 7 & \"باهي\"");
+    expect(out).toEqual({ mime: "audio/mpeg", data: Buffer.from("ID3azure") });
+    expect(seen[0]!.url).toBe("https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1");
+    expect(seen[0]!.init.headers["Ocp-Apim-Subscription-Key"]).toBe("k");
+    expect(seen[0]!.init.body).toBe('<speak version="1.0" xml:lang="ar-TN"><voice name="ar-TN-HediNeural">عندك 5 &lt; 7 &amp; &quot;باهي&quot;</voice></speak>');
+
+    // Gemini en 429 sur tous ses modèles -> la voix tunisienne Azure prend le relais, et Gemini n'est plus réessayé.
+    const gCalls: Call[] = [];
+    const quota = json({ error: { code: 429, details: [{ retryDelay: "60s" }] } }, 429);
+    const gemini = new GeminiTts("g", ["m1", "m2"], "Puck", undefined, fakeFetch([quota, quota], gCalls));
+    const chain = new FallbackTts([gemini, azure]);
+    expect((await chain.synthesize("أهلا")).data.toString()).toBe("ID3azure");
+    expect((await chain.synthesize("أهلا")).data.toString()).toBe("ID3azure");
+    expect(gCalls).toHaveLength(2); // un appel par modèle, puis plus rien tant que le quota est bloqué
+
+    status = 401;
+    await expect(azure.synthesize("x")).rejects.toThrow("TTS Azure HTTP 401");
+  });
 });
 
 describe("Historique périmé après une opération", () => {

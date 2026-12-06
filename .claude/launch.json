@@ -4,7 +4,7 @@
     {
       "name": "credo-voice",
       "runtimeExecutable": "C:/Program Files/Git/bin/bash.exe",
-      "runtimeArgs": ["-c", "cd api && set -a && . ./.env && set +a && export TTS_PROVIDER=gemini && npm start"],
+      "runtimeArgs": ["-c", "cd api && set -a && . ./.env && set +a && export TTS_PROVIDER=gemini,azure && npm start"],
       "port": 3000
     },
     {

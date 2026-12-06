@@ -7,7 +7,7 @@ import { DevPinDeviceAuth } from "./auth/token.js";
 import { Orchestrator } from "./ai/orchestrator.js";
 import { resolveLlm, DEFAULT_GEMINI_MODEL, DEFAULT_ANTHROPIC_MODEL } from "./ai/provider.js";
 import { OpenAICompatibleStt, type SttProvider } from "./stt/provider.js";
-import { DEFAULT_GEMINI_TTS_MODELS, ElevenLabsTts, FallbackTts, GeminiTts, OpenAICompatibleTts, type TtsProvider } from "./tts/provider.js";
+import { AzureTts, DEFAULT_GEMINI_TTS_MODELS, ElevenLabsTts, FallbackTts, GeminiTts, OpenAICompatibleTts, type TtsProvider } from "./tts/provider.js";
 
 const env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -30,9 +30,12 @@ const env = z.object({
   ELEVENLABS_API_KEY: z.string().default(""), ELEVENLABS_VOICE_ID: z.string().default(""),
   ELEVENLABS_MODEL: z.string().default("eleven_multilingual_v2"),
   // Voix, dans l'ordre d'essai (liste séparée par des virgules) : local, elevenlabs, gemini ; "browser" = voix du navigateur seule.
-  // Vide : Gemini seul (accent tunisien), une seule voix ; sans clé Gemini, voix du navigateur.
+  // Vide : Gemini (accent tunisien), puis la voix tunisienne Azure (si clé) quand le quota Gemini est épuisé ;
+  // sans voix serveur, la voix tunisienne du navigateur (Edge).
   TTS_PROVIDER: z.string().default("").refine((v) => v.split(",").map((x) => x.trim()).filter(Boolean)
-    .every((x) => ["local", "gemini", "elevenlabs", "browser"].includes(x)), "TTS_PROVIDER : local | gemini | elevenlabs | browser"),
+    .every((x) => ["local", "gemini", "azure", "elevenlabs", "browser"].includes(x)), "TTS_PROVIDER : local | gemini | azure | elevenlabs | browser"),
+  AZURE_SPEECH_KEY: z.string().default(""), AZURE_SPEECH_REGION: z.string().default(""),
+  AZURE_TTS_VOICE: z.string().default("ar-TN-HediNeural"),
   LOCAL_TTS_URL: z.string().default(""), LOCAL_TTS_MODEL: z.string().default("facebook/mms-tts-ara"),
   // Liste séparée par des virgules : essayés dans l'ordre, un modèle à court de quota est sauté.
   GEMINI_TTS_MODEL: z.string().default(DEFAULT_GEMINI_TTS_MODELS.join(",")),
@@ -72,13 +75,15 @@ await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
 
 const ttsOrder = env.TTS_PROVIDER
   ? env.TTS_PROVIDER.split(",").map((x) => x.trim()).filter(Boolean)
-  : ["gemini"];
+  : ["gemini", "azure"];
 const ttsChain: { label: string; p: TtsProvider }[] = [];
 for (const name of ttsOrder.includes("browser") ? [] : ttsOrder) {
   if (name === "elevenlabs" && env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID)
     ttsChain.push({ label: "elevenlabs", p: new ElevenLabsTts(env.ELEVENLABS_API_KEY, env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL) });
   if (name === "local" && env.LOCAL_TTS_URL)
     ttsChain.push({ label: `local / ${env.LOCAL_TTS_MODEL}`, p: new OpenAICompatibleTts(env.LOCAL_TTS_URL, env.LOCAL_TTS_MODEL) });
+  if (name === "azure" && env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)
+    ttsChain.push({ label: `azure / ${env.AZURE_TTS_VOICE}`, p: new AzureTts(env.AZURE_SPEECH_KEY, env.AZURE_SPEECH_REGION, env.AZURE_TTS_VOICE) });
   if (name === "gemini" && env.GEMINI_API_KEY)
     ttsChain.push({ label: "gemini", p: new GeminiTts(env.GEMINI_API_KEY, env.GEMINI_TTS_MODEL, env.GEMINI_TTS_VOICE) });
 }

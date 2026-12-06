@@ -53,10 +53,12 @@ function noVoiceHint() {
   if (hinted) return; hinted = true;
   addMsg("🔇 Voix arabe introuvable sur ce PC et voix serveur indisponible (quota Gemini). Ouvre CreDo dans Microsoft Edge : il a des voix tunisiennes gratuites.", false);
 }
+// Voix TUNISIENNE du navigateur (Edge : « Hedi » / « Reem », ar-TN) : relais quand la voix serveur n'a plus de quota.
+const tunisianVoice = () => ("speechSynthesis" in window ? speechSynthesis.getVoices() : []).find((v) => v.lang === "ar-TN") || null;
 let quotaHinted = false;
 function quotaHint() {
   if (quotaHinted) return; quotaHinted = true;
-  addMsg("🔇 La voix tunisienne (Gemini) est indisponible pour le moment (quota gratuit épuisé) : je réponds en texte en attendant.", false);
+  addMsg("🔇 La voix tunisienne (Gemini) est indisponible pour le moment (quota gratuit épuisé) et ce navigateur n'a pas de voix tunisienne : je réponds en texte en attendant. Astuce : dans Microsoft Edge, la voix tunisienne « Hedi » prend le relais.", false);
 }
 function speak(text) {
   setState("SPEAKING");
@@ -96,11 +98,12 @@ function connect() {
     ws.onerror = reject;
     ws.onclose = () => { $("badge").textContent = "hors ligne"; $("badge").classList.remove("on"); };
     const audioTurns = new Set(), ttsFailedTurns = new Set(), fallbackTurns = new Set(), turnTexts = new Map();
-    // Voix du navigateur : seulement quand le serveur n'a AUCUNE voix (pas de clé Gemini). Avec la voix serveur,
-    // on ne mélange jamais deux voix : si Gemini échoue (quota), le tour reste en texte et on le signale une fois.
+    // Voix du navigateur : quand le serveur n'a aucune voix, ou en relais (voix tunisienne seulement) si la voix serveur
+    // échoue. Une seule voix par tour : jamais d'audio serveur après le relais, ni de relais après un audio serveur.
     const speakFallback = (t) => {
-      if (serverTts) { if (ttsFailedTurns.has(t) && !audioTurns.has(t)) quotaHint(); return; }
       if (audioTurns.has(t) || fallbackTurns.has(t) || t <= droppedUpTo || !turnTexts.has(t)) return;
+      // Voix serveur en panne (quota) : relais par la voix tunisienne du navigateur, pour TOUT le tour (pas de mélange).
+      if (serverTts && (!ttsFailedTurns.has(t) || !tunisianVoice())) { if (ttsFailedTurns.has(t)) quotaHint(); return; }
       fallbackTurns.add(t);
       speak(turnTexts.get(t));
     };
@@ -126,7 +129,7 @@ function connect() {
         else setTimeout(() => speakFallback(t), serverTts ? 15000 : 350);
       }
       else if (m.type === "tts_failed") { ttsFailedTurns.add(m.turn); if (turnTexts.has(m.turn)) speakFallback(m.turn); }
-      else if (m.type === "audio") { audioTurns.add(m.turn); enqueueAudio(m.mime, m.data); }
+      else if (m.type === "audio") { if (fallbackTurns.has(m.turn)) return; audioTurns.add(m.turn); enqueueAudio(m.mime, m.data); }
       else if (m.type === "timing") { window.__timings.push(m); console.debug("CreDo timing", m); }
       else if (m.type === "error") addMsg(m.code === "rate_limited" ? "Trop de demandes, patiente un instant." : "Erreur : " + m.code, false);
     };

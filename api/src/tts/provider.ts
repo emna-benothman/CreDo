@@ -103,6 +103,29 @@ ${text}` }] }],
   }
 }
 
+/**
+ * Voix neuronale TUNISIENNE de Microsoft Azure (ar-TN-HediNeural / ar-TN-ReemNeural) : vrai accent tunisien.
+ * Sert de relais quand Gemini n'a plus de quota. Clé et région : portail Azure, ressource « Speech ».
+ */
+const escapeXml = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
+export class AzureTts implements TtsProvider {
+  constructor(private apiKey: string, private region: string, private voice = "ar-TN-HediNeural",
+    private fetchImpl: typeof fetch = fetch) {}
+  async synthesize(text: string, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(15_000);
+    const lang = /^[a-z]{2}-[A-Z]{2}/.exec(this.voice)?.[0] ?? "ar-TN";
+    const res = await this.fetchImpl(`https://${encodeURIComponent(this.region)}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+      method: "POST",
+      headers: { "Ocp-Apim-Subscription-Key": this.apiKey, "content-type": "application/ssml+xml",
+        "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3", "user-agent": "credo-voice" },
+      body: `<speak version="1.0" xml:lang="${lang}"><voice name="${escapeXml(this.voice)}">${escapeXml(text)}</voice></speak>`,
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    });
+    if (!res.ok) throw new Error(`TTS Azure HTTP ${res.status}`);
+    return { mime: "audio/mpeg", data: Buffer.from(await res.arrayBuffer()) };
+  }
+}
+
 /** Voix locale : tout serveur compatible OpenAI POST /v1/audio/speech (ex. ml/stt_server.py --tts facebook/mms-tts-ara). */
 export class OpenAICompatibleTts implements TtsProvider {
   constructor(private baseUrl: string, private model = "local", private voice = "default", private apiKey = "",
