@@ -443,6 +443,11 @@ def import_tunswitch(zips_dir: Path, out_dir: Path, verify_md5: bool = True, arc
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows_by_split["train"])
+    # Même train au format JSONL de prepare_data.py : permet un pré-entraînement TunSwitch seul
+    # (train officiel + dev officiel pour l'early stopping) avant que la collecte CreDo n'existe.
+    with open(out_dir / "train.jsonl", "w", encoding="utf-8") as f:
+        for item in rows_by_split["train"]:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
     # Dev / test officiels -> bancs d'essai externes (jamais d'entraînement)
     for split in ("dev", "test"):
         with open(out_dir / f"benchmark_{split}.jsonl", "w", encoding="utf-8") as f:

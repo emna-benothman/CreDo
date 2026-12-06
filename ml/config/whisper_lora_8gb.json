@@ -1,0 +1,37 @@
+{
+  "_comment": "Profil GPU 8 Go (ex. RTX 4070 Laptop) : large-v3-turbo + LoRA, base fp16 figée, petits lots + accumulation.",
+  "seed": 42,
+  "model_name_or_path": "openai/whisper-large-v3-turbo",
+  "language": "ar",
+  "task": "transcribe",
+  "min_real_hours": 10.0,
+  "training_mode": "lora",
+  "lora": {
+    "r": 32,
+    "lora_alpha": 64,
+    "lora_dropout": 0.05,
+    "target_modules": ["q_proj", "k_proj", "v_proj", "out_proj", "fc1", "fc2"]
+  },
+  "specaugment": {
+    "apply_spec_augment": true,
+    "mask_time_prob": 0.05,
+    "mask_feature_prob": 0.04
+  },
+  "training": {
+    "per_device_train_batch_size": 4,
+    "per_device_eval_batch_size": 8,
+    "gradient_accumulation_steps": 4,
+    "learning_rate_lora": 1e-4,
+    "learning_rate_full": 1e-5,
+    "warmup_steps": 200,
+    "max_steps": 2000,
+    "eval_steps": 250,
+    "save_steps": 250,
+    "logging_steps": 25,
+    "early_stopping_patience": 4,
+    "max_label_tokens": 440,
+    "fp16": true,
+    "bf16": false,
+    "gradient_checkpointing": true
+  }
+}

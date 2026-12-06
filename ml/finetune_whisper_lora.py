@@ -10,8 +10,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
+
+# Pas de noyaux téléchargés depuis le Hub (code distant non audité ; et sur Windows chaque appel GELU
+# déclenchait une vérification réseau qui divisait la vitesse d'entraînement par ~7).
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
 
 def count_real_hours(jsonl_path: Path) -> float:
@@ -56,14 +61,15 @@ def run_training(
     output_dir: Path,
     model_override: str | None = None,
     mode_override: str | None = None,
+    resume_from: str | None = None,
 ) -> None:
     validate_preconditions(train_jsonl, val_jsonl, cfg, allow_dry_run=False)
 
-    import evaluate
+    import jiwer  # pas `evaluate` : ml/evaluate.py (script CreDo) masquerait le paquet HF
     import soundfile as sf
     import torch
     from datasets import Dataset
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from peft import LoraConfig, get_peft_model
     from transformers import (
         EarlyStoppingCallback,
         Seq2SeqTrainer,
@@ -84,18 +90,19 @@ def run_training(
         items = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
         return Dataset.from_list(items)
 
-    def prepare_batch(batch: dict[str, Any]) -> dict[str, Any]:
-        audio, sr = sf.read(batch["wav_path"])
-        feats = processor.feature_extractor(audio, sampling_rate=sr).input_features[0]
-        labels = processor.tokenizer(batch["transcript_norm"]).input_ids
-        return {"input_features": feats, "labels": labels}
+    # Caractéristiques mel calculées à la volée dans le collator : pas de cache disque de plusieurs Go
+    # (128 x 3000 float32 par clip pour large-v3/turbo).
+    keep = ["wav_path", "transcript_norm"]
+    train_ds = load_records(train_jsonl).select_columns(keep)
+    val_ds = load_records(val_jsonl).select_columns(keep)
+    max_label_len = int(cfg["training"].get("max_label_tokens", 448))
 
-    train_ds = load_records(train_jsonl).map(prepare_batch, remove_columns=load_records(train_jsonl).column_names)
-    val_ds = load_records(val_jsonl).map(prepare_batch, remove_columns=load_records(val_jsonl).column_names)
-
+    # LoRA : le modèle de base reste figé en demi-précision (poids) ; seuls les adaptateurs sont en fp32.
+    # Mode complet : poids fp32 (l'AMP gère la demi-précision).
+    half = torch.float16 if cfg["training"].get("fp16", True) else torch.bfloat16
     model = WhisperForConditionalGeneration.from_pretrained(
         model_id,
-        torch_dtype=torch.float16 if cfg["training"].get("fp16", True) else torch.bfloat16,
+        dtype=half if mode == "lora" else torch.float32,
     )
     model.generation_config.language = cfg.get("language", "ar")
     model.generation_config.task = cfg.get("task", "transcribe")
@@ -106,7 +113,6 @@ def run_training(
     model.config.mask_feature_prob = float(spec.get("mask_feature_prob", 0.04))
 
     if mode == "lora":
-        model = prepare_model_for_kbit_training(model)
         lc = cfg["lora"]
         lora_cfg = LoraConfig(
             r=int(lc["r"]),
@@ -123,7 +129,6 @@ def run_training(
     else:
         raise SystemExit(f"Mode inconnu: {mode} (attendu: lora | full)")
 
-    wer_metric = evaluate.load("wer")
 
     def compute_metrics(pred: Any) -> dict[str, float]:
         pred_ids = pred.predictions
@@ -131,12 +136,20 @@ def run_training(
         label_ids[label_ids == -100] = processor.tokenizer.pad_token_id
         pred_str = processor.tokenizer.batch_decode(pred_ids, skip_special_tokens=True)
         label_str = processor.tokenizer.batch_decode(label_ids, skip_special_tokens=True)
-        return {"wer": float(wer_metric.compute(predictions=pred_str, references=label_str))}
+        pairs = [(r, h) for r, h in zip(label_str, pred_str) if r.strip()]
+        refs, hyps = [r for r, _ in pairs], [h for _, h in pairs]
+        return {"wer": float(jiwer.wer(refs, hyps)), "cer": float(jiwer.cer(refs, hyps))}
 
     def data_collator(features: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
-        input_feats = [{"input_features": f["input_features"]} for f in features]
-        batch = processor.feature_extractor.pad(input_feats, return_tensors="pt")
-        label_feats = [{"input_ids": f["labels"]} for f in features]
+        audios = []
+        for f in features:
+            audio, sr = sf.read(f["wav_path"], dtype="float32")
+            if sr != 16000:
+                raise ValueError(f"{f['wav_path']} : {sr} Hz (16 kHz attendu, voir prepare_data/import)")
+            audios.append(audio)
+        batch = processor.feature_extractor(audios, sampling_rate=16000, return_tensors="pt")
+        batch["input_features"] = batch["input_features"].to(half if mode == "lora" else torch.float32)
+        label_feats = [{"input_ids": processor.tokenizer(f["transcript_norm"]).input_ids[:max_label_len]} for f in features]
         labels_batch = processor.tokenizer.pad(label_feats, return_tensors="pt")
         labels = labels_batch["input_ids"].masked_fill(labels_batch.attention_mask.ne(1), -100)
         if (labels[:, 0] == processor.tokenizer.bos_token_id).all().cpu().item():
@@ -167,6 +180,10 @@ def run_training(
         fp16=bool(tr.get("fp16", True)),
         bf16=bool(tr.get("bf16", False)),
         gradient_checkpointing=bool(tr.get("gradient_checkpointing", True)),
+        # Non réentrant : les gradients atteignent les adaptateurs LoRA de l'encodeur malgré la base figée.
+        gradient_checkpointing_kwargs={"use_reentrant": False},
+        logging_steps=int(tr.get("logging_steps", 25)),
+        dataloader_num_workers=int(tr.get("dataloader_num_workers", 0)),
         report_to=["tensorboard"],
         remove_unused_columns=False,
     )
@@ -181,7 +198,10 @@ def run_training(
         processing_class=processor.feature_extractor,
         callbacks=[EarlyStoppingCallback(early_stopping_patience=int(tr["early_stopping_patience"]))],
     )
-    trainer.train()
+    # Reprise : état complet (adaptateurs, optimiseur, planificateur, position dans les données).
+    trainer.train(resume_from_checkpoint=resume_from)
+    if torch.cuda.is_available():
+        print(f"Pic mémoire GPU : {torch.cuda.max_memory_allocated() / 2**30:.2f} Go")
 
     final_dir = output_dir / "best_merged"
     if mode == "lora":
@@ -201,6 +221,8 @@ def main() -> None:
     ap.add_argument("--output-dir", type=Path, default=Path("ml/checkpoints/whisper-derja-lora"))
     ap.add_argument("--model", type=str, default=None, help="Ex: openai/whisper-large-v3 ou openai/whisper-large-v3-turbo")
     ap.add_argument("--mode", choices=["lora", "full"], default=None)
+    ap.add_argument("--resume-from-checkpoint", type=str, default=None,
+                    help="Dossier checkpoint-N à reprendre, ou « last » pour le plus récent de --output-dir.")
     ap.add_argument("--dry-run-check", action="store_true", help="Vérifie uniquement le seuil >= 10h et la config sans GPU.")
     args = ap.parse_args()
 
@@ -209,7 +231,14 @@ def main() -> None:
         validate_preconditions(args.train_jsonl, args.val_jsonl, cfg, allow_dry_run=True)
         print("Dry-run OK : conditions préalables remplies.")
         return
-    run_training(args.train_jsonl, args.val_jsonl, cfg, args.output_dir, args.model, args.mode)
+    resume = args.resume_from_checkpoint
+    if resume == "last":
+        ckpts = sorted(args.output_dir.glob("checkpoint-*"), key=lambda d: int(d.name.split("-")[-1]))
+        if not ckpts:
+            raise SystemExit(f"Aucun checkpoint dans {args.output_dir}")
+        resume = str(ckpts[-1])
+        print(f"Reprise depuis {resume}")
+    run_training(args.train_jsonl, args.val_jsonl, cfg, args.output_dir, args.model, args.mode, resume)
 
 
 if __name__ == "__main__":
