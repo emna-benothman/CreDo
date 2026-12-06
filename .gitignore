@@ -4,3 +4,5 @@ node_modules/
 ml/data/
 ml/checkpoints/
 dist/
+__pycache__/
+FinAll2026/
