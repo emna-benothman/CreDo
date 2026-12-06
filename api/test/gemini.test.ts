@@ -101,7 +101,7 @@ describe("Gemini : de bout en bout avec l'orchestrateur", () => {
 describe("Choix du fournisseur LLM", () => {
   it("Gemini par défaut dès que sa clé est présente, même si une clé Anthropic existe", async () => {
     const { resolveLlm } = await import("../src/ai/provider.js");
-    expect(resolveLlm({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "gemini", model: "gemini-2.5-flash" });
+    expect(resolveLlm({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "gemini", model: "gemini-3.5-flash-lite" });
     expect(resolveLlm({ ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "anthropic" });
     expect(resolveLlm({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a", LLM_PROVIDER: "anthropic" })).toMatchObject({ provider: "anthropic" });
     expect(resolveLlm({ GEMINI_API_KEY: "g", GEMINI_MODEL: "gemini-x" })).toMatchObject({ model: "gemini-x" });
