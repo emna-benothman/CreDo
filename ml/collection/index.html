@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CreDo Voice — Collecte STT Derja</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>CreDo <span data-i18n="subtitle">Collecte STT</span></h1>
+    <div class="header-actions">
+      <button type="button" id="btn-lang" class="ghost lang-btn" aria-label="Basculer langue FR/AR">العربية (تونسية)</button>
+      <div id="progress" class="badge">0 enregistrés</div>
+    </div>
+  </header>
+
+  <section class="card" id="consent-card">
+    <h2 data-i18n="sec1_title">1. Consentement &amp; Profil anonyme</h2>
+    <p id="legal-text" class="legal"></p>
+    <div class="contact-cfg">
+      <label>
+        <span data-i18n="contact_cfg_label">Contact pour demande de suppression (configurable)</span>
+        <input id="deletion-contact-cfg" type="text" maxlength="120" value="privacy@credo.tn">
+      </label>
+    </div>
+    <label class="consent-row">
+      <input type="checkbox" id="consent">
+      <span id="consent-label-text"></span>
+    </label>
+
+    <div class="grid">
+      <label><span data-i18n="lbl_speaker">ID locuteur anonyme</span>
+        <div class="id-row">
+          <input id="speaker-id" readonly>
+          <button type="button" id="regen-id" class="ghost" data-i18n="btn_regen">Nouvel ID</button>
+        </div>
+      </label>
+      <label><span data-i18n="lbl_region">Région</span>
+        <select id="region">
+          <option value="grand_tunis">Grand Tunis</option>
+          <option value="sahel">Sahel (Sousse / Monastir / Mahdia)</option>
+          <option value="sfax">Sfax</option>
+          <option value="nord_est">Nord-Est (Cap Bon / Bizerte)</option>
+          <option value="nord_ouest">Nord-Ouest</option>
+          <option value="centre">Centre (Kairouan / Kasserine / Sidi Bouzid)</option>
+          <option value="sud">Sud (Gabès / Gafsa / Médenine / Tataouine)</option>
+          <option value="diaspora">Diaspora</option>
+        </select>
+      </label>
+      <label><span data-i18n="lbl_age">Tranche d'âge</span>
+        <select id="age-group">
+          <option value="18-25">18 – 25</option>
+          <option value="26-35">26 – 35</option>
+          <option value="36-50">36 – 50</option>
+          <option value="51+">51+</option>
+        </select>
+      </label>
+      <label><span data-i18n="lbl_gender">Genre</span>
+        <select id="gender">
+          <option value="F" data-i18n-opt="gender_f">Femme</option>
+          <option value="M" data-i18n-opt="gender_m">Homme</option>
+          <option value="NP" data-i18n-opt="gender_np">Préfère ne pas dire</option>
+        </select>
+      </label>
+      <label><span data-i18n="lbl_condition">Condition acoustique (double condition)</span>
+        <select id="condition">
+          <option value="calme" data-i18n-opt="cond_calm">Calme (intérieur silencieux)</option>
+          <option value="bruit_rue" data-i18n-opt="cond_street">Bruit — Rue</option>
+          <option value="bruit_cafe" data-i18n-opt="cond_cafe">Bruit — Café</option>
+          <option value="bruit_voiture" data-i18n-opt="cond_car">Bruit — Voiture</option>
+        </select>
+      </label>
+      <label><span data-i18n="lbl_mode">Mode de collecte</span>
+        <select id="mode-filter">
+          <option value="all" data-i18n-opt="mode_all">Tout (phrases lues + parole libre)</option>
+          <option value="read" data-i18n-opt="mode_read">Phrases à lire uniquement</option>
+          <option value="free" data-i18n-opt="mode_free">Parole libre (scénarios) uniquement</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="card" id="prompt-card">
+    <div class="meta-bar">
+      <span id="p-id" class="pill">P001</span>
+      <span id="p-mode" class="pill">Lecture</span>
+      <span id="p-intent" class="pill">get_balance</span>
+    </div>
+    <div id="p-main" class="prompt-main">Chargement…</div>
+    <div id="p-sub" class="prompt-sub" dir="auto"></div>
+    <div id="free-note-wrap" hidden>
+      <label><span data-i18n="lbl_free_note">Transcription approximative (optionnel en parole libre, sans nom réel ni tél.)</span>
+        <input id="free-note" maxlength="220" placeholder="Ce que vous avez dit en vos mots…">
+      </label>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="btn-rec" class="primary" disabled>Enregistrer</button>
+      <button type="button" id="btn-redo" class="ghost" disabled>Refaire</button>
+      <button type="button" id="btn-save" disabled>Valider &amp; Suivant</button>
+    </div>
+    <div class="nav-row">
+      <button type="button" id="btn-prev" class="ghost">← Précédent</button>
+      <span id="rec-status" class="status">Prêt</span>
+      <button type="button" id="btn-next" class="ghost">Passer →</button>
+    </div>
+    <audio id="player" controls hidden></audio>
+  </section>
+
+  <section class="card actions">
+    <button type="button" id="btn-export" disabled>Exporter WAV 16 kHz + CSV (.zip)</button>
+    <button type="button" id="btn-wipe" class="danger">Supprimer toutes mes données</button>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

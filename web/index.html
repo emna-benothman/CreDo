@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CreDo AI</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><h1>CreDo <span>AI</span></h1><div id="badge" class="badge">hors ligne</div></header>
+
+  <section class="stage">
+    <canvas id="orb" width="560" height="560" aria-hidden="true"></canvas>
+    <p id="status" aria-live="polite">Touche pour activer CreDo</p>
+    <p id="live" class="live" aria-live="polite"></p>
+  </section>
+
+  <section id="log" class="log" aria-live="polite"></section>
+
+  <section id="confirm" class="card" hidden>
+    <div id="c-title" class="card-title">Confirmer le transfert</div>
+    <div id="c-amount" class="amount"></div>
+    <div id="c-to" class="to"></div>
+    <div id="c-meta" class="meta"></div>
+    <label class="pin">PIN de développement
+      <input id="c-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••">
+    </label>
+    <div class="row">
+      <button id="c-cancel" class="ghost">Annuler</button>
+      <button id="c-ok">Confirmer</button>
+    </div>
+    <p class="hint">En production : validation par passkey (Face ID / empreinte), pas de PIN.</p>
+  </section>
+
+  <section id="qr" class="card" hidden>
+    <div class="card-title">Demande de paiement QR</div>
+    <div id="q-amount" class="amount"></div>
+    <div id="q-ref" class="meta"></div>
+    <div id="q-status" class="meta">En attente de paiement — l'argent n'est pas encore reçu.</div>
+    <div class="row"><button id="q-close" class="ghost">Fermer</button></div>
+    <p class="hint">Le rendu graphique du QR arrive à l'étape Interface. Seul le statut serveur confirme un paiement.</p>
+  </section>
+
+  <footer>
+    <button id="start" class="primary">Activer CreDo</button>
+    <form id="typed" autocomplete="off"><input id="typed-in" placeholder="…ou écris ta demande" maxlength="300"><button>Envoyer</button></form>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.24/dist/bundle.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

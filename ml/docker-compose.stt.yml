@@ -1,0 +1,39 @@
+# Serveur STT compatible OpenAI /v1/audio/transcriptions (B6 / P4 / P8)
+# Pointer STT_PRIMARY_URL=http://127.0.0.1:8000/v1 dans api/.env
+services:
+  stt-primary:
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./checkpoints/ct2-whisper-derja:/models/whisper-derja-ct2:ro
+    environment:
+      - WHISPER__MODEL=/models/whisper-derja-ct2
+      - WHISPER__COMPUTE_TYPE=int8_float16
+      - WHISPER__INFERENCE_DEVICE=cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Second STT optionnel pour le consensus sur les montants (P4)
+  # Pointer STT_SECONDARY_URL=http://127.0.0.1:8001/v1 et STT_SECONDARY_MODEL=Systran/faster-whisper-large-v3-turbo
+  stt-secondary:
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    profiles: ["consensus"]
+    ports:
+      - "8001:8000"
+    environment:
+      - WHISPER__MODEL=Systran/faster-whisper-large-v3-turbo
+      - WHISPER__COMPUTE_TYPE=int8_float16
+      - WHISPER__INFERENCE_DEVICE=cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
