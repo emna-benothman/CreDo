@@ -18,16 +18,13 @@ class AssistantThrottle(UserRateThrottle):
 class MessageSerializer(serializers.Serializer):
     text = serializers.CharField(max_length=500)
     language = serializers.ChoiceField(LANGUAGES, default="fr")
-    source = serializers.ChoiceField(["text", "voice"], default="text")
-    transcription_id = serializers.UUIDField(required=False, allow_null=True, default=None)
 
 
 @api_view(["POST"])
 @throttle_classes([AssistantThrottle])
 def messages(request):
     data = validated(MessageSerializer, request.data)
-    return Response(services.respond(request.user, data["text"], data["language"], data["source"],
-                                     data["transcription_id"]))
+    return Response(services.respond(request.user, data["text"], data["language"]))
 
 
 @api_view(["GET", "DELETE"])
@@ -40,9 +37,9 @@ def history(request):
 
 @api_view(["GET"])
 def status(request):
-    from voice.services import capabilities
+    from voice import bridge
 
-    return Response({"assistant": services.engine_status(request.user), "voice": capabilities()})
+    return Response({"assistant": services.engine_status(request.user), "voice_service": bridge.available()})
 
 
 @api_view(["POST"])

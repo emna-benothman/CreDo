@@ -1,6 +1,8 @@
 # Browser journeys
 
-Drives the **web build** of the app in headless Microsoft Edge against a real backend. It checks screens, the assistant, the avatar's mouth during and after speech, interruption, voice input (a synthesised recording fed as the microphone), parent and teenager flows and the stolen-password case.
+Drives the **web build** of the app in headless Microsoft Edge against a real backend. It checks screens, the typed assistant (simplified mode, no voice service), proposals and their confirmation, parent and teenager flows and the stolen-password case. Speech is covered by the two voice scripts below.
+
+`voice_bridge_check.mts` and `voice_journey.mjs` check the voice assistant: the first against a real backend over the WebSocket, the second in the browser. The language model is **scripted** (no key): they show the plumbing, the permissions and that nothing moves before confirmation, not the quality of Gemini's answers or voice. Start the backend with `VOICE_SERVICE_SECRET=<32+ chars> VOICE_SERVICE_PORT=3020`, then `cd api && BACKEND=… SECRET=… PARENT=<id> TEEN=<id> SERVE_PORT=3020 npx tsx ../scripts/e2e/voice_bridge_check.mts --serve`, build the web export and run `node voice_journey.mjs`.
 
 It is a test harness only. It says nothing about an iPhone: no Face ID or passcode prompt, no iOS audio session or silent switch, no WebView, no camera.
 

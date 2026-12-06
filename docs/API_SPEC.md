@@ -187,14 +187,17 @@ Sign-in failures: 5 per account and 40 per address in 15 min (the third wrong pa
 
 | Method and path | Access | Notes |
 |---|---|---|
-| `GET /assistant/status` | P T | `{assistant: {provider, available, consent_needed, fallback}, voice: {fr: {recognition, voice}, …}}` |
-| `POST /assistant/messages` | P T | `{text ≤ 500, language: fr\|en\|ar\|aeb, source: text\|voice, transcription_id?}` → `{message_id, tool, engine: llm\|rules, degraded, text, sources[], proposal, suggestions[]}` |
+| `GET /assistant/status` | P T | `{assistant: {provider, available, consent_needed, fallback}, voice_service: bool}` (true when the voice service is configured **and** listening) |
+| `POST /assistant/messages` | P T | Typed messages, understood by fixed rules (or a model): the simplified mode used when the voice service is down. `{text ≤ 500, language: fr\|en\|ar\|aeb}` → `{message_id, tool, engine: llm\|rules, degraded, text, sources[], proposal, suggestions[]}` |
 | `POST /assistant/actions/{id}/confirm` | owner | I; `{stepup?}` as given by `proposal.stepup`; `{retyped_millimes}` when `requires_retype` |
 | `POST /assistant/actions/{id}/revise` · `/cancel` | owner | `{amount_millimes}` makes a new proposal · |
 | `GET` · `DELETE /assistant/history` | P T | kept 30 days |
-| `POST /voice/transcriptions` | P T | consent `voice_processing`; `{audio: base64, language}` ≤ 1.5 MB and 30 s → `{id, text, band: high\|review\|reject, warnings[]}` |
-| `POST /voice/speech` | P T | `{language, message_id?}`: only an own assistant answer, or the greeting → `{audio_b64 \| null, engine, voice, note, text}` |
+| `POST /voice/session` | P T | consent `assistant_cloud`; 503 `voice_unavailable` when the service is off → `{token, url, expires_in}`: a one-hour token (HMAC of the user id, `VOICE_SERVICE_SECRET`) and the WebSocket address of the voice service |
 | `GET` · `POST` · `DELETE /feedback` | P T | POST needs consent `feedback`; `{kind: transcription\|answer\|categorization\|recommendation, message_id?, said?, expected?}` |
+
+**Voice service (`api/`, port 3000)**: the app opens `wss://…/voice`, sends `{type:"auth", token}`, then `{type:"text", text}` or `{type:"audio_file", mime, data: base64}` (the phone's m4a/webm; ≤ 30 s), `{type:"interrupt"}` and `{type:"announce_confirmed", id}`. It answers with `transcript`, `assistant_text` (arabizi to show, `spoken` in Arabic letters), `audio` (one sentence each), `tts_failed`, `ui_action` (`confirmation` carrying the backend's proposal, `navigate`, `cancelled`) and `error`. Protocol: `docs/INTEGRATION.md` §5.
+
+**Internal door for the voice service** (shared secret `X-Voice-Secret`, never used by the app): `POST /internal/voice/repo {user_id, op, args}` (reads and prepared actions: balance, transactions, spending, contacts, bills, children, create_pending, get_pending, cancel_pending…), `POST /internal/voice/v1/audio/transcriptions` (OpenAI-compatible, local Whisper) and `POST /internal/voice/v1/audio/speech` (OpenAI-compatible, local Piper voice). The service **cannot execute**: `create_pending` only makes a proposal, confirmed by the user with the usual signature on `POST /assistant/actions/{id}/confirm`.
 
 Proposal: `{id, kind: transfer\|bill\|payment_request\|money_request\|allowance_schedule\|limits\|freeze, rows[], confirm_text, amount_millimes, warnings[], requires_retype, editable_amount, stepup, expires_at (5 min)}`.
 

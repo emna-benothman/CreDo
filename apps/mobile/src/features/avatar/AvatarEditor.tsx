@@ -5,7 +5,7 @@ import { Pressable, View } from "react-native";
 import { api } from "@/api/client";
 import { useCatalog, useRefreshAll } from "@/api/queries";
 import type { Appearance, FaceStatus } from "@/api/types";
-import { useAvatarVoice } from "@/features/assistant/useAvatarVoice";
+import { useAvatarSpeech } from "@/features/assistant/useAvatarSpeech";
 import { FaceCamera } from "@/features/face/FaceCamera";
 import { useMe, useSession } from "@/session/SessionContext";
 import { Banner, Button, Card, Chips, ErrorText, Mute, Query, Row, Sheet, Txt } from "@/ui/components";
@@ -19,6 +19,12 @@ const ROWS = [["skin", "Peau"], ["hair", "Cheveux"], ["eyes", "Yeux"], ["outfit"
 const GLASSES: Record<string, string> = { none: "Sans lunettes", round: "Rondes", square: "Carrées" };
 
 /** Manual customisation. This is "your avatar", never presented as your likeness. */
+/** The preview speaks with the phone's own voice: the CreDo voice service is for the assistant. */
+const GREETING = {
+  fr: "Bonjour {name} ! Voici mon apparence.", en: "Hello {name}! This is how I look.",
+  ar: "مرحبا {name}! هذا هو مظهري.", aeb: "عسلامة {name}! هذا شكلي.",
+} as const;
+
 export function AvatarEditor({ saveLabel, onSaved, allowMirror = false }: { saveLabel: string; onSaved: () => void; allowMirror?: boolean }) {
   const me = useMe();
   const theme = useTheme();
@@ -40,7 +46,7 @@ export function AvatarEditor({ saveLabel, onSaved, allowMirror = false }: { save
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
-  const voice = useAvatarVoice(stage);
+  const voice = useAvatarSpeech(stage);
   const snapshot = useSnapshot(stage, me.avatar, () => { void reload(); void refresh(); });
   const [pending, setPending] = useState(false);
   const onStageEvent = useCallback((event: StageEvent) => {
@@ -94,7 +100,7 @@ export function AvatarEditor({ saveLabel, onSaved, allowMirror = false }: { save
       {voice.note && <Mute style={{ marginTop: 6 }}>{voice.note}</Mute>}
       <Row gap={8} style={{ marginVertical: 12 }}>
         {voice.phase === "idle"
-          ? <Button label="Écoutez-moi" icon="help" variant="soft" small onPress={() => void voice.speak({ language: me.language ?? "fr" })} style={{ flex: 1 }} />
+          ? <Button label="Écoutez-moi" icon="help" variant="soft" small onPress={() => voice.speakWithSystemVoice(GREETING[me.language ?? "fr"].replace("{name}", me.display_name))} style={{ flex: 1 }} />
           : <Button label="Silence" icon="x" variant="outline" small onPress={voice.stop} style={{ flex: 1 }} />}
         {allowMirror && me.role === "parent" && <Button label="Imiter" icon="face" variant="soft" small onPress={() => void openMirror()} style={{ flex: 1 }} />}
       </Row>

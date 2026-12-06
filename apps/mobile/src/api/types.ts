@@ -184,12 +184,9 @@ export type ConfirmResult = {
 
 export type AssistantStatus = {
   assistant: { provider: string | null; available: boolean; consent_needed: boolean };
-  voice: Record<Language, { recognition: string | null; voice: string | null }>;
+  /** The CreDo voice service (api/) is configured on this server. */
+  voice_service: boolean;
 };
-
-export type Transcription = { id: string; text: string; band: "high" | "review" | "reject"; warnings: string[]; engine: string };
-
-export type SpeechResult = { audio_b64: string | null; engine: string | null; note: string | null; text: string; language: Language };
 
 export type HistoryRow = { id: string; role: "user" | "assistant"; text: string; language: Language; at: string };
 

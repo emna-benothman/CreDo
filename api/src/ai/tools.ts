@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Repo, PendingOp, Child, Bill, AccountKind, OpDetails } from "../domain/repo.js";
+import { RepoRefusal, type Repo, type PendingOp, type Child, type Bill, type AccountKind, type OpDetails } from "../domain/repo.js";
 import { parseAmount, formatDT } from "../domain/amounts.js";
 import { scoreRisk } from "../domain/risk.js";
 
@@ -7,7 +7,7 @@ export type UiAction =
   | { type: "navigate"; screen: string }
   | { type: "confirmation"; operation: {
       id: string; type: PendingOp["type"]; recipientName: string; amountMillimes: number; feeMillimes: number;
-      risk: string; expiresAt: number; details?: OpDetails } }
+      risk: string; expiresAt: number; details?: OpDetails; proposal?: unknown } }
   | { type: "qr"; request: { id: string; amountMillimes: number; expiresAt: number; payload: string } }
   | { type: "cancelled"; count: number }; // l'écran retire la carte de confirmation
 
@@ -20,6 +20,8 @@ export interface ToolContext {
   maxVoiceTransferMillimes: number;
   now: () => number;
   uiActions: UiAction[];
+  /** Origine du message : une dictée (STT) ou un texte tapé. */
+  source?: "voice" | "text";
 }
 
 const SCREENS = ["wallet", "history", "bills", "family", "goals", "stats", "qr"] as const;
@@ -106,8 +108,15 @@ export async function executeTool(ctx: ToolContext, name: string, rawInput: unkn
   const key = name as keyof typeof schemas;
   const parsed = schemas[key].safeParse(rawInput ?? {});
   if (!parsed.success) return { error: "invalid_arguments" };
-  const input = parsed.data as any;
+  try {
+    return await runTool(ctx, key, parsed.data as any, kind);
+  } catch (e) {
+    if (e instanceof RepoRefusal) return { status: "refused", reason: e.reason, hint: "Expliquer simplement pourquoi, sans insister." };
+    throw e;
+  }
+}
 
+async function runTool(ctx: ToolContext, key: keyof typeof schemas, input: any, kind: AccountKind): Promise<unknown> {
   switch (key) {
     case "get_balance":
       return { balance_millimes: await ctx.repo.getBalance(ctx.userId) };
@@ -199,12 +208,16 @@ function voiceRange(ctx: ToolContext, amount: number): object | null {
 }
 
 async function createAndShow(ctx: ToolContext, op: Omit<PendingOp, "id" | "status" | "userId" | "createdAt" | "expiresAt">) {
-  const created = await ctx.repo.createPending({ ...op, userId: ctx.userId, createdAt: ctx.now(), expiresAt: ctx.now() + OP_TTL_MS });
+  const created = await ctx.repo.createPending({ ...op, userId: ctx.userId, createdAt: ctx.now(), expiresAt: ctx.now() + OP_TTL_MS,
+    ...(ctx.source ? { source: ctx.source } : {}) });
+  showConfirmation(ctx, created);
+  return created;
+}
+function showConfirmation(ctx: ToolContext, created: PendingOp) {
   ctx.uiActions.push({ type: "confirmation", operation: {
     id: created.id, type: created.type, recipientName: created.recipientName, amountMillimes: created.amountMillimes,
     feeMillimes: created.feeMillimes, risk: created.risk, expiresAt: created.expiresAt,
-    ...(created.details ? { details: created.details } : {}) } });
-  return created;
+    ...(created.details ? { details: created.details } : {}), ...(created.proposal ? { proposal: created.proposal } : {}) } });
 }
 const NOT_EXECUTED = "NON EXÉCUTÉ. En attente de la confirmation de l'utilisateur sur l'écran.";
 
@@ -292,6 +305,11 @@ async function prepareQrRequest(ctx: ToolContext, amount: number) {
   const refused = voiceRange(ctx, amount) ?? requireHeardAmount(ctx, amount);
   if (refused) return refused;
   const r = await ctx.repo.createPaymentRequest(ctx.userId, amount, ctx.now() + QR_TTL_MS);
+  if (r.pending) {
+    // Le backend veut un appui de l'utilisateur avant de créer le QR : même carte de confirmation que pour un paiement.
+    showConfirmation(ctx, r.pending);
+    return { status: "pending_confirmation", amount: formatDT(amount), note: "NON CRÉÉ. Le QR s'affichera après la confirmation de l'utilisateur sur l'écran." };
+  }
   ctx.uiActions.push({ type: "qr", request: { id: r.id, amountMillimes: r.amountMillimes, expiresAt: r.expiresAt, payload: `credo://pay/${r.id}` } });
   return { status: "awaiting_payment", amount: formatDT(amount), expires_in_minutes: QR_TTL_MS / 60_000,
     note: "QR affiché. L'argent n'est PAS reçu tant que le paiement n'est pas confirmé par le serveur. Ne jamais dire « reçu »." };

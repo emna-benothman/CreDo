@@ -1,5 +1,7 @@
 # Intégrer l'IA vocale CreDo dans ton application
 
+> **Dans l'application CreDo de ce dépôt, c'est déjà fait** (option A ci-dessous, « mode backend ») : `server/voice/bridge.py` fournit le jeton et la « porte interne », `api/src/domain/djangoRepo.ts` est le `Repo` qui lit le grand livre Django, et l'écran assistant de `apps/mobile` parle au service (`useVoiceService.ts`). L'IA prépare des *propositions* du backend ; la confirmation passe par `POST /assistant/actions/:id/confirm` (appui, montant retapé si dicté, signature de l'appareil), jamais par ce service. Voir `docs/SETUP.md` §5 et `docs/API_SPEC.md` §12.
+
 Ce guide explique comment brancher l'assistant vocal derja (dossier `api/` + serveur vocal `ml/stt_server.py`) dans une application qui existe déjà : site web, appli mobile ou backend.
 
 > **En une phrase :** l'IA tourne comme un **service à part**. Ton application lui parle par un **WebSocket** (`/voice`) et deux appels HTTP. Ton backend garde la main sur l'argent : l'IA **prépare** les opérations, seul l'utilisateur les **confirme**.

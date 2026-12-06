@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { buildApp } from "./server.js";
 import { MemoryRepo } from "./domain/memoryRepo.js";
-import { DevPinDeviceAuth } from "./auth/token.js";
+import { DjangoRepo } from "./domain/djangoRepo.js";
+import type { Repo } from "./domain/repo.js";
+import { DevPinDeviceAuth, type DeviceAuth } from "./auth/token.js";
 import { Orchestrator } from "./ai/orchestrator.js";
 import { resolveLlm, DEFAULT_GEMINI_MODEL, DEFAULT_ANTHROPIC_MODEL } from "./ai/provider.js";
 import { OpenAICompatibleStt, type SttProvider } from "./stt/provider.js";
@@ -12,7 +14,13 @@ import { AzureTts, DEFAULT_GEMINI_TTS_MODELS, ElevenLabsTts, FallbackTts, Gemini
 const env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
-  SESSION_SECRET: z.string().min(32, "SESSION_SECRET: 32 caractères minimum"),
+  // 127.0.0.1 en démo seule ; 0.0.0.0 pour qu'un téléphone du réseau local joigne le service (jeton obligatoire).
+  HOST: z.string().default("127.0.0.1"),
+  // Vide = démo autonome (données en mémoire). Renseigné = le grand livre est celui du backend CreDo (Django).
+  CREDO_BACKEND_URL: z.string().default(""),
+  // Secret partagé avec le backend (server/.env) : signe les jetons de session ET authentifie ce service auprès de lui.
+  VOICE_SERVICE_SECRET: z.string().default(""),
+  SESSION_SECRET: z.string().default(""),
   DEV_CONFIRM_PIN: z.string().min(4, "DEV_CONFIRM_PIN: 4 caractères minimum").default("1234"),
   // Fournisseur du LLM. Vide = Gemini si GEMINI_API_KEY est présente, sinon Anthropic.
   LLM_PROVIDER: z.enum(["gemini", "anthropic", ""]).default(""),
@@ -36,42 +44,53 @@ const env = z.object({
     .every((x) => ["local", "gemini", "azure", "elevenlabs", "browser"].includes(x)), "TTS_PROVIDER : local | gemini | azure | elevenlabs | browser"),
   AZURE_SPEECH_KEY: z.string().default(""), AZURE_SPEECH_REGION: z.string().default(""),
   AZURE_TTS_VOICE: z.string().default("ar-TN-HediNeural"),
-  LOCAL_TTS_URL: z.string().default(""), LOCAL_TTS_MODEL: z.string().default("facebook/mms-tts-ara"),
+  LOCAL_TTS_URL: z.string().default(""), LOCAL_TTS_MODEL: z.string().default("facebook/mms-tts-ara"), LOCAL_TTS_KEY: z.string().default(""),
   // Liste séparée par des virgules : essayés dans l'ordre, un modèle à court de quota est sauté.
   GEMINI_TTS_MODEL: z.string().default(DEFAULT_GEMINI_TTS_MODELS.join(",")),
   GEMINI_TTS_VOICE: z.string().default("Puck"),
   MAX_VOICE_TRANSFER_MILLIMES: z.coerce.number().int().default(500_000),
   FEEDBACK_LOG_PATH: z.string().default(""),
+}).superRefine((e, ctx) => {
+  const secret = e.CREDO_BACKEND_URL ? e.VOICE_SERVICE_SECRET : e.SESSION_SECRET;
+  if (secret.length < 32)
+    ctx.addIssue({ code: "custom", message: e.CREDO_BACKEND_URL ? "VOICE_SERVICE_SECRET : 32 caractères minimum (le même que dans server/.env)" : "SESSION_SECRET : 32 caractères minimum" });
 }).parse(process.env);
+const backendMode = env.CREDO_BACKEND_URL !== "";
+const sessionSecret = backendMode ? env.VOICE_SERVICE_SECRET : env.SESSION_SECRET;
 
 const resolved = resolveLlm(env);
 if (!resolved) throw new Error("Aucune clé LLM : renseignez GEMINI_API_KEY (ou ANTHROPIC_API_KEY) dans api/.env");
 const { llm, provider: llmProvider, model: llmModel } = resolved;
 
-if (env.NODE_ENV === "production")
-  throw new Error("Production : branchez PgRepo (PostgreSQL) et un DeviceAuth WebAuthn avant de démarrer. Voir README.");
+if (env.NODE_ENV === "production" && !backendMode)
+  throw new Error("Production : renseignez CREDO_BACKEND_URL (données du backend) ou branchez PgRepo + WebAuthn. Voir README.");
 
-// ---- DONNÉES DE DÉMO (DEV UNIQUEMENT) ----
-const repo = new MemoryRepo();
-repo.devCredit("u_demo", 850_000);
-repo.devSpend("u_demo", 12_500, "Café du coin", "restauration", Date.now() - 86_400_000);
-repo.devSpend("u_demo", 45_000, "Supermarché", "courses", Date.now() - 3 * 86_400_000);
-repo.devAddContact("u_demo", { id: "u_ahmed_b", displayName: "Ahmed Ben Salah" });
-repo.devAddContact("u_demo", { id: "u_ahmed_t", displayName: "Ahmed Trabelsi" });
-repo.devAddContact("u_demo", { id: "u_sarra", displayName: "Sarra" });
-// Factures FICTIVES (source "dev") : aucune intégration STEG/SONEDE/opérateur n'existe encore.
-const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
-repo.devAddBill({ id: "bill_steg_1", userId: "u_demo", provider: "STEG", category: "electricite", reference: "DEMO-STEG-001", amountMillimes: 87_450, dueDate: inDays(6) });
-repo.devAddBill({ id: "bill_sonede_1", userId: "u_demo", provider: "SONEDE", category: "eau", reference: "DEMO-SONEDE-001", amountMillimes: 32_100, dueDate: inDays(12) });
-repo.devAddBill({ id: "bill_net_1", userId: "u_demo", provider: "Fournisseur Internet (démo)", category: "internet", reference: "DEMO-NET-001", amountMillimes: 45_000, dueDate: inDays(3) });
-// Famille de démonstration
-repo.devAddChild({ id: "c_yassine", parentId: "u_demo", displayName: "Yassine", relation: "son" });
-repo.devAddChild({ id: "c_lina", parentId: "u_demo", displayName: "Lina", relation: "daughter",
-  limits: { dailyMillimes: 10_000, weeklyMillimes: 40_000, monthlyMillimes: 120_000, perTransactionMillimes: null } });
-repo.devCredit("c_yassine", 25_000);
-repo.devCredit("c_lina", 30_000);
-await repo.chargeChild("c_lina", "Librairie", "école", 6_500);
-await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
+/** Mode backend : ce service ne confirme rien. La confirmation se fait dans l'application, sur le backend. */
+const noDeviceAuth: DeviceAuth = { verify: async () => false };
+
+// ---- DONNÉES DE DÉMO (DEV UNIQUEMENT, mode autonome) ----
+const repo: Repo = backendMode ? new DjangoRepo(env.CREDO_BACKEND_URL, env.VOICE_SERVICE_SECRET) : new MemoryRepo();
+if (repo instanceof MemoryRepo) {
+  repo.devCredit("u_demo", 850_000);
+  repo.devSpend("u_demo", 12_500, "Café du coin", "restauration", Date.now() - 86_400_000);
+  repo.devSpend("u_demo", 45_000, "Supermarché", "courses", Date.now() - 3 * 86_400_000);
+  repo.devAddContact("u_demo", { id: "u_ahmed_b", displayName: "Ahmed Ben Salah" });
+  repo.devAddContact("u_demo", { id: "u_ahmed_t", displayName: "Ahmed Trabelsi" });
+  repo.devAddContact("u_demo", { id: "u_sarra", displayName: "Sarra" });
+  // Factures FICTIVES (source "dev") : aucune intégration STEG/SONEDE/opérateur n'existe encore.
+  const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+  repo.devAddBill({ id: "bill_steg_1", userId: "u_demo", provider: "STEG", category: "electricite", reference: "DEMO-STEG-001", amountMillimes: 87_450, dueDate: inDays(6) });
+  repo.devAddBill({ id: "bill_sonede_1", userId: "u_demo", provider: "SONEDE", category: "eau", reference: "DEMO-SONEDE-001", amountMillimes: 32_100, dueDate: inDays(12) });
+  repo.devAddBill({ id: "bill_net_1", userId: "u_demo", provider: "Fournisseur Internet (démo)", category: "internet", reference: "DEMO-NET-001", amountMillimes: 45_000, dueDate: inDays(3) });
+  // Famille de démonstration
+  repo.devAddChild({ id: "c_yassine", parentId: "u_demo", displayName: "Yassine", relation: "son" });
+  repo.devAddChild({ id: "c_lina", parentId: "u_demo", displayName: "Lina", relation: "daughter",
+    limits: { dailyMillimes: 10_000, weeklyMillimes: 40_000, monthlyMillimes: 120_000, perTransactionMillimes: null } });
+  repo.devCredit("c_yassine", 25_000);
+  repo.devCredit("c_lina", 30_000);
+  await repo.chargeChild("c_lina", "Librairie", "école", 6_500);
+  await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
+}
 
 const ttsOrder = env.TTS_PROVIDER
   ? env.TTS_PROVIDER.split(",").map((x) => x.trim()).filter(Boolean)
@@ -81,7 +100,7 @@ for (const name of ttsOrder.includes("browser") ? [] : ttsOrder) {
   if (name === "elevenlabs" && env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID)
     ttsChain.push({ label: "elevenlabs", p: new ElevenLabsTts(env.ELEVENLABS_API_KEY, env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL) });
   if (name === "local" && env.LOCAL_TTS_URL)
-    ttsChain.push({ label: `local / ${env.LOCAL_TTS_MODEL}`, p: new OpenAICompatibleTts(env.LOCAL_TTS_URL, env.LOCAL_TTS_MODEL) });
+    ttsChain.push({ label: `local / ${env.LOCAL_TTS_MODEL}`, p: new OpenAICompatibleTts(env.LOCAL_TTS_URL, env.LOCAL_TTS_MODEL, "default", env.LOCAL_TTS_KEY) });
   if (name === "azure" && env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)
     ttsChain.push({ label: `azure / ${env.AZURE_TTS_VOICE}`, p: new AzureTts(env.AZURE_SPEECH_KEY, env.AZURE_SPEECH_REGION, env.AZURE_TTS_VOICE) });
   if (name === "gemini" && env.GEMINI_API_KEY)
@@ -96,9 +115,11 @@ if (env.STT_TERTIARY_URL && env.STT_TERTIARY_MODEL)
   stt.push(new OpenAICompatibleStt("tertiary", env.STT_TERTIARY_URL, env.STT_TERTIARY_KEY, env.STT_TERTIARY_MODEL));
 
 const app = await buildApp({
-  repo, sessionSecret: env.SESSION_SECRET, deviceAuth: new DevPinDeviceAuth(env.DEV_CONFIRM_PIN),
-  devLoginUsers: ["u_demo", "c_yassine"], // c_yassine = session ENFANT de démonstration
-  webRoot: fileURLToPath(new URL("../../web/", import.meta.url)),
+  repo, sessionSecret, deviceAuth: backendMode ? noDeviceAuth : new DevPinDeviceAuth(env.DEV_CONFIRM_PIN),
+  ...(backendMode ? {} : {
+    devLoginUsers: ["u_demo", "c_yassine"], // c_yassine = session ENFANT de démonstration
+    webRoot: fileURLToPath(new URL("../../web/", import.meta.url)),
+  }),
   ...(env.FEEDBACK_LOG_PATH ? { onFeedback: async (e) => { await appendFile(env.FEEDBACK_LOG_PATH, JSON.stringify(e) + "\n", "utf8"); } } : {}),
   voice: {
     stt,
@@ -111,5 +132,5 @@ const app = await buildApp({
     sttMinConfidence: env.STT_MIN_CONFIDENCE, maxAudioBytes: 32_000 * 30, maxUtterancesPerMin: 20,
   },
 });
-await app.listen({ port: env.PORT, host: "127.0.0.1" });
-console.log(`CreDo voice (DEV) : http://127.0.0.1:${env.PORT}  (LLM : ${llmProvider} / ${llmModel} ; voix : ${ttsLabel})`);
+await app.listen({ port: env.PORT, host: env.HOST });
+console.log(`CreDo voice (${backendMode ? `backend ${env.CREDO_BACKEND_URL}` : "DEV autonome"}) : http://${env.HOST}:${env.PORT}  (LLM : ${llmProvider} / ${llmModel} ; voix : ${ttsLabel})`);

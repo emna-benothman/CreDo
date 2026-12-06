@@ -1,13 +1,16 @@
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Platform } from "react-native";
+
 import { readAudio } from "./readAudio";
+import { mimeOf } from "./voiceProtocol";
 
 export const MAX_SECONDS = 20;
 const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64000 };
 
 /** Press to start, press to stop. Nothing is recorded outside these two presses. */
-export function useRecorder(onAudio: (base64: string) => Promise<void>) {
+export function useRecorder(onAudio: (base64: string, mime: string) => Promise<void>) {
   const recorder = useAudioRecorder(OPTIONS);
   const [recording, setRecording] = useState(false);
   const active = useRef(false);
@@ -21,7 +24,10 @@ export function useRecorder(onAudio: (base64: string) => Promise<void>) {
     await recorder.stop();
     // Give the speaker back: on iPhone a recording session plays through the earpiece.
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-    if (keep && recorder.uri) await onAudio(await readAudio(recorder.uri));
+    if (keep && recorder.uri) {
+      const uri = recorder.uri;
+      await onAudio(await readAudio(uri), mimeOf(uri, Platform.OS === "web"));
+    }
   }, [onAudio, recorder]);
 
   const start = useCallback(async () => {

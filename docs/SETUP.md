@@ -66,9 +66,22 @@ A database reset forgets trusted devices.
 
 ## 5. Assistant and voice
 
+### Voice assistant (the `api/` service)
+
+Speech and typed messages are understood by the voice service in `api/` (Node.js 20+): speech recognition by this computer's Whisper, an online language model (Gemini) that only *chooses tools*, replies in Tunisian Derja, and a voice (Gemini, then Azure, then Piper on this computer). It reads and prepares through the backend; the user confirms in the app with the usual signature.
+
+1. `py -3.12 scripts/setup.py` installs it (`npm ci` in `api/`) and `serve.py` generates `VOICE_SERVICE_SECRET` in `server/.env`.
+2. Copy `api/.env.example` to `api/.env` and set `GEMINI_API_KEY` (free key at aistudio.google.com/apikey). Optional: `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` for a Tunisian voice when Gemini's free quota is used up.
+3. `py -3.12 scripts/serve.py` starts the backend **and** the voice service (port 3000). Allow it through the firewall on private networks: the phone connects to it directly.
+4. In the app, the first message asks the user to accept « l'assistant en ligne » (the model receives their words, never their balances).
+
+Without a key the service is not started: the assistant screen says so and typed messages use the simplified rules below.
+
+Everything below configures that **simplified mode** and the backend's own speech engines.
+
 | Need | Setting in `server/.env` |
 |---|---|
-| Nothing (default) | Fixed rules understand the commands; speech recognition and voices run on this computer |
+| Nothing (default) | Fixed rules understand typed commands; speech recognition and the fallback voice run on this computer |
 | A language model online | `GROQ_API_KEY=…`; each user must also accept « Assistant en ligne » in Consentements |
 | A language model on this computer | `py -3.12 scripts/fetch_models.py llm`, then `serve.py --llm`. **On the development PC Windows refused to run this executable**; any other OpenAI-compatible server works through `ASSISTANT_LLM_URL` |
 | Tunisian voices (instead of a Standard Arabic one) | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` (adapter never exercised) |
@@ -138,8 +151,9 @@ All settings are in `server/.env` (see `server/.env.example`). **Never commit it
 | First face photo takes several seconds | Models load on first use |
 | « Tournez la tête vers votre gauche » only accepts the other side | Set `FACE_YAW_LEFT_SIGN=-1` in `.env` and restart |
 | PostgreSQL does not start | See `%LOCALAPPDATA%\CreDo\postgres.log` |
-| « Reconnaissance vocale indisponible » | `py -3.12 scripts/fetch_models.py speech`; check free memory |
+| « Le service vocal n’est pas joignable » | Is `GEMINI_API_KEY` in `api/.env`? Does `serve.py` print « Voice service on port 3000 »? Is the firewall allowing it (phone and computer on the same network)? |
+| Voice answers are slow or silent | Gemini's free voice quota is small; add an Azure key or accept the Piper voice (Standard Arabic) |
 | Error 4551 « stratégie de contrôle d'application » | Windows refused a downloaded program or library. Do not force it; use the fallbacks above |
-| Avatar speaks with the phone's voice | The server has no voice for that language (see `/api/v1/assistant/status`) |
+| Avatar speaks with the phone's voice | The service had no voice left (quota) or the 3D view failed; the text is always shown |
 | No sound on iPhone | Silent switch and volume; touch the avatar once |
 | Port 8081 busy | That is Expo; the local model uses 8091 |

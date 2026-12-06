@@ -13,7 +13,7 @@ export type Risk = "low" | "medium" | "high";
  * - CHILD_LIMIT     : modification d'un plafond enfant (montant = 0, détail dans `details`)
  * - CHILD_FREEZE    : gel / dégel des paiements d'un enfant (montant = 0)
  */
-export type OpType = "TRANSFER" | "BILL_PAYMENT" | "CHILD_ALLOWANCE" | "CHILD_LIMIT" | "CHILD_FREEZE";
+export type OpType = "TRANSFER" | "BILL_PAYMENT" | "CHILD_ALLOWANCE" | "CHILD_LIMIT" | "CHILD_FREEZE" | "QR_REQUEST";
 export const MONETARY_OPS: ReadonlySet<OpType> = new Set(["TRANSFER", "BILL_PAYMENT", "CHILD_ALLOWANCE"]);
 
 export type LimitPeriod = "daily" | "weekly" | "monthly" | "per_transaction";
@@ -26,6 +26,10 @@ export interface PendingOp {
   recipientId: string; recipientName: string;
   amountMillimes: number; feeMillimes: number; risk: Risk;
   details?: OpDetails;
+  /** "voice" : le texte vient d'une dictée (le backend peut exiger de retaper le montant). */
+  source?: "voice" | "text";
+  /** Présentation de l'opération fournie par le backend (carte de confirmation de l'application). */
+  proposal?: unknown;
   createdAt: number; expiresAt: number;
   status: "pending" | "confirmed" | "cancelled" | "expired";
 }
@@ -50,6 +54,13 @@ export interface PaymentRequest {
   id: string; userId: string; amountMillimes: number;
   createdAt: number; expiresAt: number;
   status: "awaiting_payment" | "paid" | "expired";
+  /** Le backend demande d'abord une confirmation : l'opération préparée remplace l'affichage direct du QR. */
+  pending?: PendingOp;
+}
+
+/** Le backend refuse de PRÉPARER l'opération (règles, solde...). Le modèle reçoit la raison, jamais une erreur. */
+export class RepoRefusal extends Error {
+  constructor(public reason: string) { super(reason); }
 }
 
 // ---- Famille ----

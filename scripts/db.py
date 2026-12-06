@@ -57,6 +57,8 @@ def ensure_env():
         "DB_HOST": "127.0.0.1",
         "DB_PORT": PORT,
         "FACE_TEMPLATE_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+        # Shared by the backend and the voice service (api/): signs voice sessions and lets the service ask the backend.
+        "VOICE_SERVICE_SECRET": secrets.token_urlsafe(48),
     }
     missing = {k: v for k, v in defaults.items() if k not in values}
     if missing:

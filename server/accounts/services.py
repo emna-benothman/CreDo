@@ -350,6 +350,4 @@ def withdraw_consent(user, purpose):
         send(user, "security.settings_changed", params={"what": "face_erased"})
     elif purpose == Consent.FEEDBACK:
         user.feedback.all().delete()
-    elif purpose == Consent.VOICE:
-        user.transcriptions.all().delete()
     record(user, "consent.withdrawn", "privacy", user, meta={"purpose": purpose})

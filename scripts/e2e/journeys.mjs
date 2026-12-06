@@ -26,7 +26,9 @@ const slow = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function open(label) {
-  const context = await browser.newContext({ viewport: { width: 420, height: 900 }, permissions: ["microphone"] });
+  // PHONE_UA=1: present as an Android phone, which makes the stage use the lighter phone model.
+  const phone = process.env.PHONE_UA ? { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/150 Mobile Safari/537.36" } : {};
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 }, permissions: ["microphone"], ...phone });
   const page = await context.newPage();
   page.setDefaultTimeout(Number(process.env.STEP_TIMEOUT ?? 25_000));
   page.on("pageerror", (error) => problems.push(`${label}: ${error.message}`));
@@ -139,25 +141,12 @@ await journey("avatar is customised, saved, and its picture is used outside the 
   return `snapshot ${Math.round(me.avatar.snapshot.length / 1024)} kB`;
 });
 
-await journey("assistant answers from the ledger; the avatar speaks it and its mouth follows, then rests", parent, async () => {
+await journey("assistant answers from the ledger (simplified typed mode: no voice service in this run)", parent, async () => {
   await tab(parent, "CreDo");
   await stage(parent);
   await ask(parent, "Combien Adam a dépensé ce mois ?");
   await text(parent, /dépensés ce mois-ci/).waitFor();
-  const { frame, peak } = await watchSpeech(parent);
-  check(peak > 0.15, `mouth barely moved: ${peak}`);
-  await parent.screenshot({ path: `${SHOTS}/assistant-speaking.png` });
-  await mouthAtRest(frame);
-  return `peak mouth shape ${peak.toFixed(2)}`;
-});
-
-await journey("speech is interrupted at once", parent, async () => {
-  await ask(parent, "Montre mes dernières opérations");
-  const { frame } = await watchSpeech(parent);
-  await button(parent, "Silence").click();
-  await sleep(500);
-  const after = await read(frame);
-  check(!after.speaking && after.mouth < 0.05, `still speaking=${after.speaking} mouth=${after.mouth}`);
+  await parent.screenshot({ path: `${SHOTS}/assistant.png` });
 });
 
 await journey("a transfer is prepared, confirmed on the device, and executed once", parent, async () => {
@@ -189,46 +178,7 @@ await journey("an ambiguous amount is asked back", parent, async () => {
   await text(parent, /montant est ambigu/).waitFor();
 });
 
-for (const [chip, message, expected] of [["Derja (bêta)", "قداش عندي؟", /الرصيد متاعك/], ["العربية", "كم رصيدي؟", /رصيدك التجريبي/], ["English", "What is my balance?", /Your demo balance/], ["Français", "Quel est mon solde ?", /Votre solde fictif/]]) {
-  await journey(`answer and speech in ${chip}`, parent, async () => {
-    await button(parent, "Réglages de l’assistant").click();
-    await button(parent, chip).click();
-    await ask(parent, message);
-    await text(parent, expected).waitFor();
-    const { frame, peak } = await watchSpeech(parent);
-    check(peak > 0.15, `mouth barely moved: ${peak}`);
-    await mouthAtRest(frame);
-    return `peak ${peak.toFixed(2)}`;
-  });
-}
-
-await journey("voice: consent, listening face, editable transcription, then answer", parent, async () => {
-  await button(parent, "Parler").click();
-  await button(parent, "J’accepte").click();
-  await sleep(600);
-  await button(parent, "Parler").click();
-  const frame = await stage(parent);
-  await until("listening face", async () => (await read(frame)).state === "listening", 10_000);
-  await sleep(3200);
-  await button(parent, "Arrêter l’enregistrement").click();
-  const heard = await until("transcription", () => field(parent, "Votre demande").inputValue(), 90_000, 300);
-  await text(parent, /transcription|compris/).waitFor();
-  await parent.screenshot({ path: `${SHOTS}/transcription.png` });
-  await field(parent, "Votre demande").fill("Quel est mon solde ?");
-  await button(parent, "Envoyer la demande").click();
-  await text(parent, /Votre solde fictif/).waitFor();
-  return `heard “${heard}”`;
-});
-
-await journey("pressing the microphone interrupts the avatar", parent, async () => {
-  await ask(parent, "Montre mes dernières opérations");
-  const { frame } = await watchSpeech(parent);
-  await button(parent, "Parler").click();
-  await sleep(700);
-  const now = await read(frame);
-  check(!now.speaking, "still speaking while listening");
-  await button(parent, "Arrêter l’enregistrement").click();
-});
+// Speech in, the assistant's voice and the avatar's mouth now belong to the voice service: see voice_journey.mjs.
 
 await journey("savings, analytics and bills screens show recorded data", parent, async () => {
   await home(parent);

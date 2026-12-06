@@ -107,6 +107,7 @@ export class Orchestrator {
     history: HistoryItem[] = [],
     onSentence?: (sentence: string) => void,
     signal?: AbortSignal,
+    source?: "voice" | "text",
   ): Promise<TurnResult> {
     const epoch = await this.currentOpEpoch(userId);
     const userTranscripts = [
@@ -119,7 +120,7 @@ export class Orchestrator {
     const tools = toolDefsFor(accountKind);
     const ctx: ToolContext = {
       userId, accountKind, transcript, userTranscripts, repo: this.repo, maxVoiceTransferMillimes: this.opts.maxVoiceTransferMillimes,
-      now: this.opts.now ?? Date.now, uiActions: [],
+      now: this.opts.now ?? Date.now, uiActions: [], ...(source ? { source } : {}),
     };
     // L'historique ne contient que du texte (jamais de blocs d'outils) : pas d'appariement cassé.
     // Une opération confirmée/annulée depuis (epoch différent) rend périmés les soldes et montants déjà dits :

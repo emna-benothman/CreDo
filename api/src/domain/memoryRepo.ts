@@ -253,6 +253,8 @@ export class MemoryRepo implements Repo {
         }
         return { ok: false, reason: "invalid_operation" };
       }
+      case "QR_REQUEST":
+        return { ok: false, reason: "invalid_operation" }; // la démo autonome crée le QR sans confirmation
     }
   }
 }

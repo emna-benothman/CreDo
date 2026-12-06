@@ -55,6 +55,18 @@ Transitive: mostly MIT, ISC, BSD, Apache-2.0; two MPL-2.0 build tools; one CC-BY
 | pytest, pytest-django, pip-audit, jiwer (development) | 9.2.0, 4.14.0, 2.10.1, 4.0.0 | MIT, BSD, Apache-2.0, Apache-2.0 |
 | PostgreSQL (portable binaries, downloaded) | 17.12 | PostgreSQL Licence |
 
+## 3b. Voice service `api/` (direct dependencies, installed with `npm ci`)
+
+| Package | Version | Licence |
+|---|---|---|
+| fastify, @fastify/rate-limit, @fastify/static, @fastify/websocket | 5.12.8, 10.3.0, 8.3.0, 11.3.8 | MIT |
+| zod | 3.25.76 | MIT |
+| @anthropic-ai/sdk (optional model provider) | 0.40.1 | MIT |
+| tsx, vitest (development) | 4.23.15, 2.1.9 | MIT |
+| typescript (development) | 5.9.3 | Apache-2.0 |
+
+The speech models and voices it uses on this computer are those of section 4, served by the backend. `ml/` (training scripts for a derja Whisper) adds Python dependencies listed in `ml/requirements.txt`, **not reviewed here**; the voice `facebook/mms-tts-ara` it mentions is CC-BY-NC 4.0 (demonstration only) and is not used by CreDo.
+
 ## 4. Models and assets (downloaded by setup, not committed)
 
 | Item | Source and pin | Licence | Condition |
@@ -80,6 +92,8 @@ Transitive: mostly MIT, ISC, BSD, Apache-2.0; two MPL-2.0 build tools; one CC-BY
 ## 5. Optional external services (off unless a key is configured)
 
 Groq (language model, recognition) and Azure Speech (synthesis) under their own terms. Neither was ever called during development.
+
+Google Gemini API (language model and voice of the voice service `api/`), under Google's own terms and free-tier limits; Anthropic API as an alternative model. **Neither was called during development**: the voice service was verified with a scripted model only.
 
 ## 6. Planned, not installed
 

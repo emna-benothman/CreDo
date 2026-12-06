@@ -54,7 +54,10 @@ def main():
         sys.exit("Node.js is required for the mobile app.")
     if not (APP / "node_modules").exists():
         run(npm, "ci", "--no-audit", "--no-fund", cwd=APP)
-    print("\nReady.\n  Backend : py -3.12 scripts/serve.py\n  App     : cd apps/mobile ; npx expo start")
+    if not (ROOT / "api" / "node_modules").exists():
+        run(npm, "ci", "--no-audit", "--no-fund", cwd=ROOT / "api")
+    print("\nReady.\n  Voice   : copy api/.env.example to api/.env and set GEMINI_API_KEY (free key: aistudio.google.com/apikey)"
+          "\n  Backend : py -3.12 scripts/serve.py   (also starts the voice service)\n  App     : cd apps/mobile ; npx expo start")
 
 
 if __name__ == "__main__":

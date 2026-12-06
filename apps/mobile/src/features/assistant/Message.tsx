@@ -51,7 +51,7 @@ function Sources({ sources }: { sources: Source[] }) {
 
 export const Message = React.memo(function Message({ item, last, onSuggest, onReport, onConfirmed, onCancelled }: {
   item: Item; last: boolean; onSuggest: (text: string) => void; onReport: (item: Item) => void;
-  onConfirmed: (result: ConfirmResult) => void; onCancelled: () => void;
+  onConfirmed: (result: ConfirmResult, proposalId: string) => void; onCancelled: () => void;
 }) {
   const theme = useTheme();
   const mine = item.role === "user";
@@ -64,7 +64,7 @@ export const Message = React.memo(function Message({ item, last, onSuggest, onRe
       {reply && (
         <>
           <Sources sources={reply.sources} />
-          {reply.proposal && <ProposalCard proposal={reply.proposal} onDone={onConfirmed} onCancelled={onCancelled} />}
+          {reply.proposal && <ProposalCard proposal={reply.proposal} onDone={(result) => onConfirmed(result, reply.proposal!.id)} onCancelled={onCancelled} />}
           {last && (
             <>
               <Suggestions options={reply.suggestions} onPick={onSuggest} />

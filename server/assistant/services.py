@@ -89,22 +89,16 @@ def dispatch(ctx, choice):
     return reply
 
 
-def respond(user, message, language, source="text", transcription_id=None):
+def respond(user, message, language, source="text"):
+    """Typed messages, understood by fixed rules (or a model). Speech goes through the voice service."""
     from planning.scheduler import run_due
-    from voice.services import assess
 
     run_due()
     language = language if language in LANGUAGES else "fr"
     message = message.strip()
-    heard = assess(user, transcription_id, message) if source == "voice" else None
-    unchecked = bool(heard and heard["unchanged"] and heard["band"] != "high")
     members = members_of(user)
-    ctx = tools.Context(user, message, language, source, members=members, unchecked_voice=unchecked)
-    if heard and heard["unchanged"] and heard["band"] == "reject":
-        # Never act on a transcription the recogniser itself does not trust.
-        choice, degraded = Choice("cannot_help", {"reason": "unclear"}), False
-        reply = tools.Reply(tools.Say(language).add("not_heard"))
-    elif (step := followup.resolve(user, message, members)) is not None:
+    ctx = tools.Context(user, message, language, source, members=members)
+    if (step := followup.resolve(user, message, members)) is not None:
         degraded = False
         if step[0] == "cancel":
             choice, reply = Choice("help", {"kind": "cancel"}), tools.Reply(tools.Say(language).add("cancelled"))
@@ -186,13 +180,10 @@ def add_feedback(user, kind, helpful, language, message_id=None, expected="", sa
 
 
 def purge_expired():
-    from voice.services import purge
-
     now = timezone.now()
     AssistantMessage.objects.filter(created_at__lt=now - timedelta(days=HISTORY_DAYS)).delete()
     AssistantAction.objects.filter(created_at__lt=now - timedelta(days=HISTORY_DAYS)).delete()
     Feedback.objects.filter(created_at__lt=now - timedelta(days=FEEDBACK_DAYS)).delete()
-    purge()
 
 
 __all__ = ["add_feedback", "announce", "cancel", "clear_history", "engine_status", "history", "intents",

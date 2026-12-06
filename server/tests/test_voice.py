@@ -1,8 +1,11 @@
-"""Voice input and output, avatar snapshot and stage. Recognition is scripted here; the real
-models are exercised by the smoke tests at the end (skipped when not downloaded) and measured
-by manage.py eval_voice."""
+"""The voice service's door into CreDo (bridge), avatar snapshot and stage. The language model
+and the voices live in api/ and are tested there; here: what the service may ask, and that it
+can never move money."""
 import base64
+import hashlib
+import hmac
 import io
+import json
 import wave
 
 import numpy as np
@@ -10,10 +13,10 @@ import pytest
 from django.conf import settings as django_settings
 from PIL import Image
 
-from assistant.amounts import parse
 from tests.helpers import balance, new_key, send_money, topup
-from voice import engines, stt, tts
-from voice.models import Transcription
+from voice import bridge, engines, stt, tts
+
+SECRET = "s" * 40
 
 
 def wav_bytes(seconds=1.0, rate=16000):
@@ -26,116 +29,142 @@ def wav_bytes(seconds=1.0, rate=16000):
     return buffer.getvalue()
 
 
-def audio(seconds=1.0):
-    return base64.b64encode(wav_bytes(seconds)).decode()
-
-
 @pytest.fixture
-def family(parent, teen):
+def family(parent, teen, settings, monkeypatch):
+    settings.VOICE_SERVICE_SECRET = SECRET
+    monkeypatch.setattr(bridge, "service_up", lambda: True)
+    parent.post("/consents", {"purpose": "assistant_cloud"})
     topup(parent, 100_000)
     send_money(parent, teen, 30_000)
-    parent.post("/consents", {"purpose": "voice_processing"})
     return parent, teen
 
 
-def hears(monkeypatch, text, logprob=-0.2, silence=0.01):
-    monkeypatch.setattr(stt, "engine_for", lambda language: "local")
-    monkeypatch.setattr(stt, "recognise", lambda data, samples, language: stt.Heard(text, logprob, silence, "local"))
+def ask(client, user, op, args=None, secret=SECRET):
+    """What the voice service sends: the shared secret, the user it already authenticated, an operation."""
+    return client.post("/api/v1/internal/voice/repo", json.dumps({"user_id": user.user["id"], "op": op, "args": args or {}}),
+                       content_type="application/json", HTTP_X_VOICE_SECRET=secret)
 
 
-def dictate(phone, language="fr", seconds=1.0):
-    return phone.post("/voice/transcriptions", {"audio": audio(seconds), "language": language})
-
-
-def say(phone, text, heard):
-    return phone.post("/assistant/messages", {"text": text, "source": "voice", "transcription_id": heard["id"]}).json()
-
-
-def test_voice_needs_consent(parent):
-    response = dictate(parent)
-    assert response.status_code == 403 and response.json()["error"]["code"] == "consent_required"
-
-
-@pytest.mark.parametrize("logprob,silence,text,band", [
-    (-0.2, 0.01, "bonjour", "high"), (-0.2, 0.01, "envoie 10 dinars à Adam", "review"),
-    (-0.7, 0.01, "bonjour", "review"), (-1.4, 0.01, "bonjour", "reject"), (-0.2, 0.9, "merci", "reject"),
-    (-0.2, 0.01, "", "reject")])
-def test_confidence_bands(family, monkeypatch, logprob, silence, text, band):
-    hears(monkeypatch, text, logprob, silence)
-    assert dictate(family[0]).json()["band"] == band
-
-
-def test_nothing_of_the_recording_or_its_words_is_stored(family, monkeypatch):
-    hears(monkeypatch, "envoie 10 dinars à Adam")
-    dictate(family[0])
-    row = Transcription.objects.values().get()
-    assert "Adam" not in repr(row) and "dinar" not in repr(row)
-
-
-def test_rejected_transcription_prepares_nothing(family, monkeypatch):
+def test_the_app_gets_a_token_the_service_can_verify(family):
     parent, _ = family
-    hears(monkeypatch, "envoie 50 dinars à Adam", logprob=-1.5)
-    heard = dictate(parent).json()
-    reply = say(parent, heard["text"], heard)
-    assert reply["proposal"] is None and "incertaine" in reply["text"]
+    data = parent.post("/voice/session").json()
+    payload, signature = data["token"].split(".")
+    expected = base64.urlsafe_b64encode(hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).digest()).rstrip(b"=")
+    assert signature == expected.decode()
+    padded = payload + "=" * (-len(payload) % 4)
+    assert json.loads(base64.urlsafe_b64decode(padded))["sub"] == parent.user["id"]
+    assert data["url"].endswith(":3000/voice")
 
 
-def test_dictated_amount_must_be_typed_again_to_confirm(family, monkeypatch):
+def test_voice_is_off_without_a_secret_or_a_running_service(parent, settings, monkeypatch):
+    monkeypatch.setattr(bridge, "service_up", lambda: True)
+    settings.VOICE_SERVICE_SECRET = ""
+    assert parent.post("/voice/session").status_code == 503
+    assert parent.get("/assistant/status").json()["voice_service"] is False
+    settings.VOICE_SERVICE_SECRET = SECRET
+    monkeypatch.setattr(bridge, "service_up", lambda: False)
+    assert parent.post("/voice/session").status_code == 503
+    assert parent.get("/assistant/status").json()["voice_service"] is False
+
+
+def test_no_token_before_the_user_accepts_the_online_assistant(parent, settings, monkeypatch):
+    monkeypatch.setattr(bridge, "service_up", lambda: True)
+    settings.VOICE_SERVICE_SECRET = SECRET
+    refused = parent.post("/voice/session")
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "consent_required"
+    parent.post("/consents", {"purpose": "assistant_cloud"})
+    assert parent.post("/voice/session").status_code == 200
+
+
+def test_only_the_voice_service_can_use_the_internal_door(family, client):
+    parent, _ = family
+    assert ask(client, parent, "balance", secret="wrong").status_code == 403
+    assert ask(client, parent, "balance", secret="").status_code == 403
+    assert client.get("/api/v1/internal/voice/repo", HTTP_X_VOICE_SECRET=SECRET).status_code == 403
+    assert ask(client, parent, "balance").json() == {"millimes": 70_000}
+
+
+def test_the_service_reads_what_the_screens_show(family, client):
     parent, teen = family
-    hears(monkeypatch, "envoie 10 dinars à Adam")
-    heard = dictate(parent).json()
-    proposal = say(parent, heard["text"], heard)["proposal"]
+    assert ask(client, teen, "balance").json() == {"millimes": 30_000}
+    assert ask(client, parent, "balance", {"subject": teen.user["id"]}).json() == {"millimes": 30_000}
+    assert ask(client, parent, "transactions", {"limit": 3}).json()["items"][0]["direction"] == "out"
+    names = ask(client, parent, "contact_names").json()["items"]
+    assert names == [teen.user["display_name"]]
+    found = ask(client, parent, "contacts", {"query": teen.user["display_name"].lower()}).json()["items"]
+    assert [c["id"] for c in found] == [teen.user["id"]]
+    assert ask(client, teen, "account_kind").json() == {"value": "child"}
+    assert ask(client, parent, "children").json()["items"][0]["displayName"] == teen.user["display_name"]
+
+
+def test_a_teenager_cannot_read_a_parent_or_a_stranger(family, stranger, client):
+    parent, teen = family
+    assert ask(client, teen, "balance", {"subject": parent.user["id"]}).status_code == 403
+    assert ask(client, parent, "balance", {"subject": stranger.user["id"]}).status_code == 404
+
+
+def test_a_prepared_transfer_moves_nothing_and_needs_a_retyped_amount(family, client):
+    parent, teen = family
+    made = ask(client, parent, "create_pending", {
+        "type": "TRANSFER", "recipientId": teen.user["id"], "amountMillimes": 10_000, "source": "voice",
+        "language": "aeb"}).json()
+    proposal = made["proposal"]
+    assert balance(teen) == 30_000 and balance(parent) == 70_000
     assert proposal["requires_retype"] is True and "dictated" in proposal["warnings"]
+    assert ask(client, parent, "get_pending", {"id": made["id"]}).json() == {"found": True, "status": "pending"}
+    epoch = ask(client, parent, "op_epoch").json()["value"]
+    path = f"/assistant/actions/{made['id']}/confirm"
     proof = lambda: parent.stepup(proposal["stepup"]["action"], proposal["stepup"]["params"])  # noqa: E731
-    path = f"/assistant/actions/{proposal['id']}/confirm"
-    for body in ({}, {"retyped_millimes": 100_000}):
-        refused = parent.post(path, {**body, "stepup": proof()}, key=new_key())
-        assert refused.status_code == 400 and refused.json()["error"]["code"] == "amount_mismatch"
-    assert balance(teen) == 30_000
+    wrong = parent.post(path, {"stepup": proof()}, key=new_key())
+    assert wrong.status_code == 400 and balance(teen) == 30_000
     done = parent.post(path, {"retyped_millimes": 10_000, "stepup": proof()}, key=new_key())
     assert done.status_code == 201 and balance(teen) == 40_000
+    assert ask(client, parent, "get_pending", {"id": made["id"]}).json()["status"] == "confirmed"
+    assert ask(client, parent, "op_epoch").json()["value"] != epoch
 
 
-def test_corrected_text_is_treated_as_typed(family, monkeypatch):
-    parent, _ = family
-    hears(monkeypatch, "envoie 100 dinars à Adam", logprob=-1.5)  # misheard and uncertain
-    heard = dictate(parent).json()
-    proposal = say(parent, "envoie 10 dinars à Adam", heard)["proposal"]
-    assert proposal["amount_millimes"] == 10_000 and proposal["requires_retype"] is False
+def test_a_new_proposal_replaces_the_old_one_and_cancel_works(family, client):
+    parent, teen = family
+    args = {"type": "TRANSFER", "recipientId": teen.user["id"], "amountMillimes": 5_000, "source": "text"}
+    first = ask(client, parent, "create_pending", args).json()
+    second = ask(client, parent, "create_pending", args).json()
+    assert ask(client, parent, "get_pending", {"id": first["id"]}).json()["status"] == "cancelled"
+    assert ask(client, parent, "cancel_pending").json() == {"count": 1}
+    assert ask(client, parent, "get_pending", {"id": second["id"]}).json()["status"] == "cancelled"
+    assert parent.post(f"/assistant/actions/{second['id']}/confirm", {}, key=new_key()).status_code == 409
 
 
-def test_voice_without_a_record_is_never_trusted(family):
-    parent, _ = family
-    reply = parent.post("/assistant/messages", {"text": "envoie 10 dinars à Adam", "source": "voice"}).json()
-    assert reply["proposal"]["requires_retype"] is True
+def test_refused_requests_say_why_instead_of_failing(family, client):
+    parent, teen = family
+    broke = ask(client, parent, "create_pending", {"type": "TRANSFER", "recipientId": teen.user["id"],
+                                                   "amountMillimes": 900_000}).json()
+    assert broke == {"refused": "insufficient"}
+    unfreeze = ask(client, parent, "create_pending", {"type": "CHILD_FREEZE", "recipientId": teen.user["id"],
+                                                      "details": {"kind": "freeze", "frozen": False}}).json()
+    assert unfreeze == {"refused": "unfreeze_only_in_the_app"}
+    weekly = ask(client, parent, "create_pending", {"type": "CHILD_LIMIT", "recipientId": teen.user["id"],
+                                                    "details": {"kind": "limit", "period": "weekly",
+                                                                "limitMillimes": 5_000}}).json()
+    assert "refused" in weekly
+    assert ask(client, parent, "no_such_operation").status_code == 404
 
 
-def test_bad_and_long_recordings_are_refused(family, monkeypatch):
-    parent, _ = family
-    hears(monkeypatch, "bonjour")
-    assert parent.post("/voice/transcriptions", {"audio": "pas-du-base64!", "language": "fr"}).status_code == 400
-    garbage = base64.b64encode(b"x" * 4000).decode()
-    assert parent.post("/voice/transcriptions", {"audio": garbage, "language": "fr"}).status_code == 400
-    assert dictate(parent, seconds=31).status_code == 400
-
-
-def test_unavailable_recognition_says_so(family, settings):
-    settings.STT_ENGINE = "none"
-    response = dictate(family[0])
-    assert response.status_code == 503 and response.json()["error"]["code"] == "voice_unavailable"
-
-
-def test_speech_only_for_the_users_own_answers(family, stranger, settings):
-    parent, _ = family
+def test_the_local_speech_endpoints_only_answer_the_service(family, client, settings):
     settings.TTS_ENGINE = "none"
-    reply = parent.post("/assistant/messages", {"text": "Quel est mon solde ?"}).json()
-    spoken = parent.post("/voice/speech", {"message_id": reply["message_id"], "language": "fr"}).json()
-    assert spoken["audio_b64"] is None and spoken["note"] == "system_voice"
-    assert "70 dinars" in spoken["text"]
-    assert stranger.post("/voice/speech", {"message_id": reply["message_id"]}).status_code == 404
-    assert "text" not in {"said": 1}
-    free = parent.post("/voice/speech", {"text": "Dis n'importe quoi", "language": "fr"}).json()
-    assert "n'importe quoi" not in free["text"], "the client cannot choose the words"
+    assert client.post("/api/v1/internal/voice/v1/audio/speech", json.dumps({"input": "ahla"}),
+                       content_type="application/json").status_code == 403
+    refused = client.post("/api/v1/internal/voice/v1/audio/speech", json.dumps({"input": "ahla"}),
+                          content_type="application/json", HTTP_X_VOICE_SECRET=SECRET)
+    assert refused.status_code == 503
+    bad = client.post("/api/v1/internal/voice/v1/audio/transcriptions", {"file": io.BytesIO(b"x" * 10)},
+                      HTTP_X_VOICE_SECRET=SECRET)
+    assert bad.status_code == 400
+
+
+def test_the_old_voice_endpoints_are_gone(family):
+    parent, _ = family
+    assert parent.post("/voice/transcriptions", {"audio": "AAAA", "language": "fr"}).status_code == 404
+    assert parent.post("/voice/speech", {"language": "fr"}).status_code == 404
 
 
 def snapshot_url(size=192, kind="JPEG"):
@@ -173,25 +202,11 @@ needs_voices = pytest.mark.skipif(
 
 
 @needs_voices
-def test_synthesised_french_command_is_recognised_end_to_end(family):
-    parent, _ = family
+def test_synthesised_french_command_is_recognised_end_to_end():
     speech = tts.synthesise("Quel est mon solde ?", "fr")
     assert speech.engine == "piper" and speech.wav[:4] == b"RIFF"
-    heard = parent.post("/voice/transcriptions", {"audio": base64.b64encode(speech.wav).decode(), "language": "fr"})
-    assert heard.status_code == 201, heard.json()
-    assert "solde" in heard.json()["text"].lower()
-
-
-@needs_voices
-def test_a_spoken_amount_is_right_or_asked_never_changed(family):
-    """Recognition does fail on some sentences (see the measured results). The property that
-    must hold is that a misheard sentence never turns into another amount."""
-    parent, _ = family
-    for sentence in ("Envoie vingt dinars à Adam.", "Je veux envoyer vingt dinars à mon fils."):
-        speech = tts.synthesise(sentence, "fr")
-        heard = parent.post("/voice/transcriptions",
-                            {"audio": base64.b64encode(speech.wav).decode(), "language": "fr"}).json()
-        assert parse(heard["text"]).millimes in (20_000, None), heard["text"]
+    samples = stt.decode(speech.wav)
+    assert "solde" in stt.recognise(speech.wav, samples, "fr").text.lower()
 
 
 @needs_voices
@@ -223,21 +238,20 @@ def test_a_stalled_or_crashed_engine_is_replaced():
         worker.stop()
 
 
-def test_a_failed_voice_falls_back_and_a_failed_recogniser_says_so(family, monkeypatch):
-    parent, _ = family
-
+def test_a_failed_engine_is_reported_not_raised(family, client, monkeypatch):
     def stuck(*args, **kwargs):
         raise engines.EngineFailed("timed out")
 
     monkeypatch.setattr(engines.synthesis, "call", stuck)
     monkeypatch.setattr(engines.recognition, "call", stuck)
-    monkeypatch.setattr(stt, "engine_for", lambda language: "local")
     monkeypatch.setattr(tts, "engine_for", lambda language: "piper")
-    spoken = parent.post("/voice/speech", {"language": "fr"})
-    assert spoken.status_code == 200 and spoken.json()["note"] == "system_voice"
-    heard = dictate(parent)
-    assert heard.status_code == 503 and heard.json()["error"]["code"] == "voice_unavailable"
-    assert balance(parent) == 70_000
+    spoken = client.post("/api/v1/internal/voice/v1/audio/speech", json.dumps({"input": "ahla"}),
+                         content_type="application/json", HTTP_X_VOICE_SECRET=SECRET)
+    assert spoken.status_code == 503
+    heard = client.post("/api/v1/internal/voice/v1/audio/transcriptions",
+                        {"file": io.BytesIO(wav_bytes())}, HTTP_X_VOICE_SECRET=SECRET)
+    assert heard.status_code == 503
+    assert balance(family[0]) == 70_000
 
 
 def test_the_3d_page_can_report_what_happened_and_the_log_stays_small(client, settings, tmp_path):

@@ -134,6 +134,12 @@ GROQ_MODEL = env("GROQ_MODEL", "openai/gpt-oss-20b")
 STT_ENGINE = env("STT_ENGINE", "auto")  # auto | local | groq | none
 STT_THREADS = int(env("STT_THREADS", "4"))
 VOICE_TIMEOUT = float(env("VOICE_TIMEOUT", "45"))  # seconds before a speech engine is restarted
+# The voice service (api/): speech in, language model and tools, speech out. It shares this
+# secret with the backend (32+ characters, in server/.env and api/.env). Empty = voice disabled.
+VOICE_SERVICE_SECRET = env("VOICE_SERVICE_SECRET", "")
+VOICE_SERVICE_PORT = int(env("VOICE_SERVICE_PORT", "3000"))
+VOICE_SERVICE_HOST = env("VOICE_SERVICE_HOST", "127.0.0.1")  # where the backend checks that the service is up
+VOICE_SERVICE_PUBLIC_URL = env("VOICE_SERVICE_PUBLIC_URL", "")  # e.g. wss://voice.example.tn/voice behind a proxy
 TTS_ENGINE = env("TTS_ENGINE", "auto")  # auto | piper | azure | none
 AZURE_SPEECH_KEY = env("AZURE_SPEECH_KEY", "")
 AZURE_SPEECH_REGION = env("AZURE_SPEECH_REGION", "")

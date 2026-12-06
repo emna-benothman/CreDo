@@ -21,7 +21,7 @@ def test_stolen_password_on_a_new_phone_gets_nothing(parent, teen):
         intruder.post("/transfers", {"to_user_id": teen.user["id"], "amount_millimes": 1000}, key=new_key()),
         intruder.post("/auth/password", {"current_password": PASSWORD, "new_password": "Autre-phrase-9876"}),
         intruder.post("/stepup/challenges", {"action": "password.change", "params": {}}),
-        intruder.post("/voice/speech", {}),
+        intruder.post("/voice/session", {}),
     ]
     assert all(r.status_code == 403 for r in attempts), [r.status_code for r in attempts]
     assert "device.new_login" in kinds(parent)

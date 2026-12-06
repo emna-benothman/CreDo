@@ -1,9 +1,12 @@
 import { parseAmount } from "../domain/amounts.js";
 
 export interface SttResult { text: string; confidence: number | null }
+/** Un enregistrement déjà encodé (m4a, webm, wav...) : le serveur STT le décode lui-même. */
+export interface AudioFile { data: Buffer; mime: string }
 export interface SttProvider {
   name: string;
   transcribe(pcm16: Int16Array, sampleRate: number, vocabularyPrompt: string): Promise<SttResult>;
+  transcribeFile?(file: AudioFile, vocabularyPrompt: string): Promise<SttResult>;
 }
 
 export function pcm16ToWav(pcm: Int16Array, sampleRate: number): Buffer {
@@ -19,9 +22,16 @@ export function pcm16ToWav(pcm: Int16Array, sampleRate: number): Buffer {
 /** Tout serveur compatible OpenAI /audio/transcriptions (OpenAI, faster-whisper-server, speaches...). */
 export class OpenAICompatibleStt implements SttProvider {
   constructor(public name: string, private baseUrl: string, private apiKey: string, private model: string, private language?: string) {}
-  async transcribe(pcm: Int16Array, sampleRate: number, vocab: string): Promise<SttResult> {
+  transcribe(pcm: Int16Array, sampleRate: number, vocab: string): Promise<SttResult> {
+    return this.send(pcm16ToWav(pcm, sampleRate), "audio/wav", "audio.wav", vocab);
+  }
+  transcribeFile(file: AudioFile, vocab: string): Promise<SttResult> {
+    const ext = /(mp4|m4a|aac)/.test(file.mime) ? "m4a" : file.mime.includes("webm") ? "webm" : file.mime.includes("wav") ? "wav" : "bin";
+    return this.send(file.data, file.mime, `audio.${ext}`, vocab);
+  }
+  private async send(bytes: Buffer, mime: string, filename: string, vocab: string): Promise<SttResult> {
     const form = new FormData();
-    form.set("file", new Blob([new Uint8Array(pcm16ToWav(pcm, sampleRate))], { type: "audio/wav" }), "audio.wav");
+    form.set("file", new Blob([new Uint8Array(bytes)], { type: mime }), filename);
     form.set("model", this.model);
     form.set("response_format", "verbose_json");
     if (vocab) form.set("prompt", vocab);
@@ -102,9 +112,14 @@ export function correctTranscriptContacts(text: string, contactNames: string[]):
 
 /** Lance tous les STT en parallèle (2 ou 3 modèles). Règle de désaccord stricte sur les montants. */
 export async function transcribeWithConsensus(
-  providers: SttProvider[], pcm: Int16Array, sampleRate: number, vocab: string, contactNames: string[] = [],
+  providers: SttProvider[], input: Int16Array | AudioFile, sampleRate: number, vocab: string, contactNames: string[] = [],
 ): Promise<Transcription | null> {
-  const settled = await Promise.allSettled(providers.map((p) => p.transcribe(pcm, sampleRate, vocab)));
+  const run = (p: SttProvider): Promise<SttResult> => {
+    if (input instanceof Int16Array) return p.transcribe(input, sampleRate, vocab);
+    if (!p.transcribeFile) return Promise.reject(new Error(`STT ${p.name} : fichiers non pris en charge`));
+    return p.transcribeFile(input, vocab);
+  };
+  const settled = await Promise.allSettled(providers.map(run));
   const oks = settled.flatMap((s) => (s.status === "fulfilled" && s.value.text ? [s.value] : []));
   if (oks.length === 0) return null;
 

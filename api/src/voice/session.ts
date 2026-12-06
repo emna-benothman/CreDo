@@ -1,6 +1,6 @@
 import type { WebSocket, RawData } from "ws";
 import { Orchestrator, historyContent, type HistoryItem } from "../ai/orchestrator.js";
-import { buildVocabularyPrompt, transcribeWithConsensus, type SttProvider } from "../stt/provider.js";
+import { buildVocabularyPrompt, transcribeWithConsensus, type AudioFile, type SttProvider } from "../stt/provider.js";
 import type { TtsProvider } from "../tts/provider.js";
 
 export interface VoiceDeps {
@@ -22,6 +22,8 @@ export interface VoiceDeps {
 const SAMPLE_RATE = 16_000;
 const MAX_PENDING = 3;
 const MIN_PARTIAL_BYTES = SAMPLE_RATE * 2 * 0.5; // 0,5 s
+const MIN_FILE_BYTES = 800;                        // en dessous : pas un vrai enregistrement
+const FILE_MIMES = /^audio\/(mp4|m4a|x-m4a|aac|mpeg|wav|x-wav|webm|ogg)(;.*)?$/i;
 
 interface Turn {
   id: number;
@@ -93,7 +95,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     }
   }
 
-  async function processTranscript(turn: Turn, text: string, confidence: number | null, disagreement: boolean) {
+  async function processTranscript(turn: Turn, text: string, confidence: number | null, disagreement: boolean, source: "voice" | "text" = "text") {
     if (closed) return;
     send({ type: "transcript", turn: turn.id, text, confidence });
     turn.phase = "respond";
@@ -113,7 +115,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
       // Synthèse lancée IMMÉDIATEMENT (en parallèle des phrases suivantes) ; seul l'envoi reste ordonné.
       const audio = tts.synthesize(sentence, signal).catch((e) => { ttsFailed(turn, e); return null; });
       sendChain = sendChain.then(async () => { const a = await audio; if (a) sendAudio(turn, a); });
-    }, signal);
+    }, signal, source);
     if (closed) return;
 
     const assistantContent = r.interrupted ? `${r.text || "…"} [interrompu par l'utilisateur]` : historyContent(r);
@@ -131,15 +133,16 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     }
   }
 
-  async function onAudio(turn: Turn, buf: Buffer) {
+  async function onAudio(turn: Turn, buf: Buffer | AudioFile) {
     const contacts = await deps.orchestrator.contactNames(userId!);
     const vocab = buildVocabularyPrompt(contacts);
-    const t = await transcribeWithConsensus(deps.stt, toPcm16(buf), SAMPLE_RATE, vocab, contacts);
+    const input = Buffer.isBuffer(buf) ? toPcm16(buf) : buf;
+    const t = await transcribeWithConsensus(deps.stt, input, SAMPLE_RATE, vocab, contacts);
     turn.sttMs = Date.now() - turn.startedAt;
     if (closed) return;
     if (!t) { turn.phase = "respond"; return speakAndReply(turn, "ما فهمت حتى شي، كأنك تحكي بالصيني. عاود من فضلك؟",
       "Ma fhemt 7atta chay, ka2annek tahki bel chinwa ! 3awed min fadhlek ?"); }
-    await processTranscript(turn, t.text, t.confidence, t.amountDisagreement);
+    await processTranscript(turn, t.text, t.confidence, t.amountDisagreement, "voice");
   }
 
   async function onPartialAudio(seq: number, buf: Buffer) {
@@ -217,6 +220,24 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         // Si le client précise le tour, on n'interrompt que celui-là (jamais un tour plus récent).
         const sameTurn = m.turn === undefined || m.turn === current?.id;
         if (current && sameTurn && current.phase === "respond" && !current.ctrl.signal.aborted) current.ctrl.abort();
+        return;
+      }
+
+      // Enregistrement encodé (téléphone : m4a). Même traitement qu'un PCM : STT, puis IA, puis voix.
+      if (m?.type === "audio_file") {
+        if (typeof m.data !== "string" || typeof m.mime !== "string" || !FILE_MIMES.test(m.mime)) return send({ type: "error", code: "invalid_message" });
+        if (m.data.length > Math.ceil(deps.maxAudioBytes / 3) * 4) return send({ type: "error", code: "audio_too_long" });
+        const data = Buffer.from(m.data, "base64");
+        if (data.length < MIN_FILE_BYTES) return send({ type: "error", code: "audio_too_short" });
+        const file: AudioFile = { data, mime: m.mime.split(";")[0]!.toLowerCase() };
+        task = (turn) => onAudio(turn, file);
+        const now = Date.now();
+        while (stamps.length && now - stamps[0]! > 60_000) stamps.shift();
+        if (stamps.length >= deps.maxUtterancesPerMin) return send({ type: "error", code: "rate_limited" });
+        if (pending.length >= MAX_PENDING) return send({ type: "error", code: "busy" });
+        stamps.push(now);
+        pending.push(task);
+        if (!running) void drain();
         return;
       }
 
