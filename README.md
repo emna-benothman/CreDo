@@ -4,6 +4,8 @@ Pipeline : **micro → VAD (Silero, navigateur) → WebSocket → STT (+consensu
 L'IA ne peut jamais exécuter un paiement : elle *prépare* une opération `pending` ; seule la route
 `POST /operations/:id/confirm` (jeton de session + authentification d'appareil + clé d'idempotence) écrit dans le ledger.
 
+**Intégrer CreDo dans ton application** : voir [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
 ## Lancer en local (développement)
 ```bash
 cd api && npm install
