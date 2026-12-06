@@ -93,8 +93,8 @@ export class Orchestrator {
     const op = await this.repo.getPending(userId, opId);
     if (!op || op.status !== "confirmed") return null;
     const bal = await this.repo.getBalance(userId);
-    return { text: `مبروك، العملية تعدّات! رصيدك توّا ${millimesToDerja(bal)}.`,
-      display: `Mabrouk, l'opération t3addet ! Rasidek tawa ${formatDT(bal)}.` };
+    return { text: `مبروك، العملية تعدّت! توّا عندك ${millimesToDerja(bal)}.`,
+      display: `Mabrouk, l'opération t3addet ! Tawa 3andek ${formatDT(bal)}` };
   }
 
   async contactNames(userId: string): Promise<string[]> {

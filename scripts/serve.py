@@ -88,7 +88,10 @@ def start_voice(environment, host):
         "LOCAL_TTS_URL": local, "LOCAL_TTS_KEY": secret, "LOCAL_TTS_MODEL": "piper", "TTS_PROVIDER": "gemini,azure,local",
     }
     child = {**environment, **settings, **own}
-    child.update({k: settings[k] for k in ("CREDO_BACKEND_URL", "VOICE_SERVICE_SECRET", "HOST", "PORT")})
+    # What points at this backend is not up to api/.env: its example file carries addresses that do not exist here.
+    managed = ("CREDO_BACKEND_URL", "VOICE_SERVICE_SECRET", "HOST", "PORT", "STT_PRIMARY_URL", "STT_PRIMARY_KEY",
+               "STT_PRIMARY_MODEL", "LOCAL_TTS_URL", "LOCAL_TTS_KEY", "LOCAL_TTS_MODEL")
+    child.update({k: settings[k] for k in managed})
     try:
         process = subprocess.Popen([npx, "tsx", "src/index.ts"], cwd=api, env=child, shell=os.name == "nt")
     except OSError as error:
@@ -110,7 +113,7 @@ def main():
     local = "--local" in sys.argv
     host = "127.0.0.1" if local else "0.0.0.0"
     print(f"CreDo backend on http://{'127.0.0.1' if local else lan_address()}:8000  (Ctrl+C to stop)")
-    print("Shop QR codes: http://localhost:8000/demo/merchants", flush=True)
+    print("Shop till (QR with the price inside): http://localhost:8000/demo/till", flush=True)
     environment = dict(os.environ)
     helpers = []
     if "--llm" in sys.argv:

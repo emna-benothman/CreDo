@@ -37,7 +37,9 @@ def vendor(request, path):
     wants_gzip = "gzip" in request.headers.get("Accept-Encoding", "")
     compressed = safe_join(settings.AVATAR_VENDOR_DIR, path + ".gz")
     if wants_gzip and Path(compressed).is_file():
-        response = FileResponse(open(compressed, "rb"),
+        # filename= is the uncompressed name: Django would otherwise announce "x.js.gz" in Content-Disposition,
+        # and iOS WebKit then types the script as application/x-gzip and refuses to run it.
+        response = FileResponse(open(compressed, "rb"), filename=Path(path).name,
                                 content_type=mimetypes.guess_type(path)[0] or "application/octet-stream")
         response["Content-Encoding"] = "gzip"
         response["Vary"] = "Accept-Encoding"

@@ -99,10 +99,10 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     if (closed) return;
     send({ type: "transcript", turn: turn.id, text, confidence });
     turn.phase = "respond";
-    if (disagreement) return speakAndReply(turn, "سمعت زوز مبالغ مختلفين، مخّي تلخبط. عاودلي المبلغ بالضبط؟",
-      "Sma3t zouz mbalegh mkhtlfin, mo5i tlakhbet ! 3awedli el mablagh bedhabt ?");
+    if (disagreement) return speakAndReply(turn, "سمعت زوز مبالغ مختلفين. تنجّم تعاودلي المبلغ بالضبط؟",
+      "Sma3t zouz mbalegh mkhtalfin. Tnajjem t3awedli el mablagh bedhabt ?");
     if (confidence !== null && confidence < deps.sttMinConfidence)
-      return speakAndReply(turn, "سامحني، ودني تشوّشت شوية. تنجم تعاود؟", "Sma7ni, wedhni tchawwchet chwaya. Tnajjem t3awed ?");
+      return speakAndReply(turn, "سامحني، ما فهمتش مليح. تنجّم تعاود؟", "Sma7ni, ma fhemtech mlee7. Tnajjem t3awed ?");
 
     const { signal } = turn.ctrl;
     const opEpoch = await deps.orchestrator.currentOpEpoch(userId!);
@@ -140,8 +140,8 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     const t = await transcribeWithConsensus(deps.stt, input, SAMPLE_RATE, vocab, contacts);
     turn.sttMs = Date.now() - turn.startedAt;
     if (closed) return;
-    if (!t) { turn.phase = "respond"; return speakAndReply(turn, "ما فهمت حتى شي، كأنك تحكي بالصيني. عاود من فضلك؟",
-      "Ma fhemt 7atta chay, ka2annek tahki bel chinwa ! 3awed min fadhlek ?"); }
+    if (!t) { turn.phase = "respond"; return speakAndReply(turn, "ما سمعتكش مليح. تنجّم تعاود؟",
+      "Ma sma3tekch mlee7. Tnajjem t3awed ?"); }
     await processTranscript(turn, t.text, t.confidence, t.amountDisagreement, "voice");
   }
 
@@ -168,8 +168,8 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         } catch (e) {
           if (!turn.ctrl.signal.aborted) {
             console.error("voice error:", (e as Error).message);
-            await speakAndReply(turn, "سامحني، صارت مشكلة تقنية، الماكينة تحب قهوة. عاود بعد شوية.",
-              "Sma7ni, sar mochkla te9nia, el makina t7eb kahwa. 3awed ba3d chwaya.");
+            await speakAndReply(turn, "سامحني، صارت مشكلة تقنية. عاود بعد شوية.",
+              "Sma7ni, sarit mochkla te9nia. 3awed ba3d chwaya.");
           }
         } finally {
           current = null;

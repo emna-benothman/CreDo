@@ -34,6 +34,16 @@ def test_vendor_files_cannot_escape_their_folder(db):
     assert Phone().client.get("/avatar/vendor/../../.env").status_code in (400, 404)
 
 
+def test_a_gzipped_script_is_never_named_after_its_gz_file(db, tmp_path, settings):
+    """iOS WebKit types a script as application/x-gzip when Content-Disposition says filename="x.js.gz"."""
+    import gzip
+    (tmp_path / "a.js.gz").write_bytes(gzip.compress(b"export default 1"))
+    settings.AVATAR_VENDOR_DIR = tmp_path
+    reply = Phone().client.get("/avatar/vendor/a.js", HTTP_ACCEPT_ENCODING="gzip, deflate")
+    assert reply["Content-Type"].startswith("text/javascript") and reply["Content-Encoding"] == "gzip"
+    assert ".gz" not in reply.get("Content-Disposition", "")
+
+
 def test_texture_shrinking_keeps_a_readable_model():
     document = {"asset": {"version": "2.0"}, "bufferViews": [], "buffers": [{"byteLength": 0}], "images": []}
     data = glb.write(document, b"")

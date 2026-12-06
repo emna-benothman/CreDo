@@ -9,6 +9,7 @@ import { DevPinDeviceAuth, type DeviceAuth } from "./auth/token.js";
 import { Orchestrator } from "./ai/orchestrator.js";
 import { resolveLlm, DEFAULT_GEMINI_MODEL, DEFAULT_ANTHROPIC_MODEL } from "./ai/provider.js";
 import { OpenAICompatibleStt, type SttProvider } from "./stt/provider.js";
+import { GeminiStt, FallbackStt, DEFAULT_GEMINI_STT_MODEL } from "./stt/gemini.js";
 import { AzureTts, DEFAULT_GEMINI_TTS_MODELS, ElevenLabsTts, FallbackTts, GeminiTts, OpenAICompatibleTts, type TtsProvider } from "./tts/provider.js";
 
 const env = z.object({
@@ -31,6 +32,10 @@ const env = z.object({
   STT_PRIMARY_URL: z.string().url(), STT_PRIMARY_KEY: z.string().default(""), STT_PRIMARY_MODEL: z.string().default("whisper-1"),
   STT_SECONDARY_URL: z.string().default(""), STT_SECONDARY_KEY: z.string().default(""), STT_SECONDARY_MODEL: z.string().default(""),
   STT_TERTIARY_URL: z.string().default(""), STT_TERTIARY_KEY: z.string().default(""), STT_TERTIARY_MODEL: z.string().default(""),
+  // auto : Gemini écoute (dialecte tunisien, format du téléphone) quand GEMINI_API_KEY est présente, avec Whisper en secours ;
+  // whisper : seulement le serveur STT ci-dessous.
+  STT_ENGINE: z.enum(["auto", "whisper"]).default("auto"),
+  GEMINI_STT_MODEL: z.string().default(DEFAULT_GEMINI_STT_MODEL),
   STT_MIN_CONFIDENCE: z.coerce.number().default(0.55),
   // Transcription en direct (affichage seulement). Vide = désactivée.
   STT_PARTIAL_URL: z.string().default(""), STT_PARTIAL_KEY: z.string().default(""), STT_PARTIAL_MODEL: z.string().default(""),
@@ -114,6 +119,9 @@ if (env.STT_SECONDARY_URL && env.STT_SECONDARY_MODEL)
 if (env.STT_TERTIARY_URL && env.STT_TERTIARY_MODEL)
   stt.push(new OpenAICompatibleStt("tertiary", env.STT_TERTIARY_URL, env.STT_TERTIARY_KEY, env.STT_TERTIARY_MODEL));
 
+if (env.GEMINI_API_KEY && env.STT_ENGINE === "auto")
+  stt.splice(0, stt.length, new FallbackStt([new GeminiStt(env.GEMINI_API_KEY, env.GEMINI_STT_MODEL), ...stt]));
+
 const app = await buildApp({
   repo, sessionSecret, deviceAuth: backendMode ? noDeviceAuth : new DevPinDeviceAuth(env.DEV_CONFIRM_PIN),
   ...(backendMode ? {} : {
@@ -133,4 +141,4 @@ const app = await buildApp({
   },
 });
 await app.listen({ port: env.PORT, host: env.HOST });
-console.log(`CreDo voice (${backendMode ? `backend ${env.CREDO_BACKEND_URL}` : "DEV autonome"}) : http://${env.HOST}:${env.PORT}  (LLM : ${llmProvider} / ${llmModel} ; voix : ${ttsLabel})`);
+console.log(`CreDo voice (${backendMode ? `backend ${env.CREDO_BACKEND_URL}` : "DEV autonome"}) : http://${env.HOST}:${env.PORT}  (LLM : ${llmProvider} / ${llmModel} ; écoute : ${stt[0]!.name} ; voix : ${ttsLabel})`);
