@@ -41,17 +41,6 @@ function enqueueAudio(mime, data) {
   playNext();
 }
 // Voix du navigateur : arabe TUNISIEN en priorité (Edge : « Hedi » / « Reem », ar-TN), sinon une autre voix arabe.
-function hasTunisianVoice() {
-  if (!("speechSynthesis" in window)) return Promise.resolve(false);
-  const check = () => speechSynthesis.getVoices().some((v) => v.lang === "ar-TN");
-  if (speechSynthesis.getVoices().length) return Promise.resolve(check());
-  // Chrome/Edge chargent la liste des voix de façon asynchrone.
-  return new Promise((res) => {
-    const done = () => res(check());
-    speechSynthesis.addEventListener("voiceschanged", done, { once: true });
-    setTimeout(done, 1500);
-  });
-}
 function pickVoice(base) {
   const voices = "speechSynthesis" in window ? speechSynthesis.getVoices() : [];
   const score = (v) => (v.lang === "ar-TN" ? 4 : 0) + (/natural|online|neural/i.test(v.name) ? 1 : 0);
@@ -63,6 +52,11 @@ let hinted = false;
 function noVoiceHint() {
   if (hinted) return; hinted = true;
   addMsg("🔇 Voix arabe introuvable sur ce PC et voix serveur indisponible (quota Gemini). Ouvre CreDo dans Microsoft Edge : il a des voix tunisiennes gratuites.", false);
+}
+let quotaHinted = false;
+function quotaHint() {
+  if (quotaHinted) return; quotaHinted = true;
+  addMsg("🔇 La voix tunisienne (Gemini) est indisponible pour le moment (quota gratuit épuisé) : je réponds en texte en attendant.", false);
 }
 function speak(text) {
   setState("SPEAKING");
@@ -97,14 +91,15 @@ async function login() {
 function connect() {
   return new Promise((resolve, reject) => {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/voice`);
-    // Si le navigateur a une voix arabe TUNISIENNE (Edge : Hedi / Reem), on le dit au serveur : il nous laisse parler
-    // avec elle (bon accent, immédiat) au lieu d'envoyer son audio.
-    ws.onopen = async () => ws.send(JSON.stringify({ type: "auth", token, ...((await hasTunisianVoice()) ? { voice: "ar-TN" } : {}) }));
+    // Une seule voix : celle du serveur (Gemini, accent tunisien). On ne demande pas la voix du navigateur.
+    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token }));
     ws.onerror = reject;
     ws.onclose = () => { $("badge").textContent = "hors ligne"; $("badge").classList.remove("on"); };
     const audioTurns = new Set(), ttsFailedTurns = new Set(), fallbackTurns = new Set(), turnTexts = new Map();
-    // Secours : voix du navigateur, une seule fois par tour, et seulement si aucun audio serveur n'a été joué.
+    // Voix du navigateur : seulement quand le serveur n'a AUCUNE voix (pas de clé Gemini). Avec la voix serveur,
+    // on ne mélange jamais deux voix : si Gemini échoue (quota), le tour reste en texte et on le signale une fois.
     const speakFallback = (t) => {
+      if (serverTts) { if (ttsFailedTurns.has(t) && !audioTurns.has(t)) quotaHint(); return; }
       if (audioTurns.has(t) || fallbackTurns.has(t) || t <= droppedUpTo || !turnTexts.has(t)) return;
       fallbackTurns.add(t);
       speak(turnTexts.get(t));

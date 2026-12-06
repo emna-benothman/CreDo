@@ -31,8 +31,8 @@ Le micro est bloqué dans certains navigateurs intégrés : ouvre http://localho
 
 ## Voix (TTS)
 CreDo répond en **derja tunisienne** sous deux formes : à l'écran en **arabizi** (« 3andek 772,500 DT… »), et à la voix en lettres arabes.
-- **Navigateur avec voix tunisienne** (Microsoft Edge : *Hedi* / *Reem*, ar-TN) : c'est elle qui parle (vrai accent tunisien, immédiat, gratuit).
-- Sinon, voix serveur, dans l'ordre : ElevenLabs (si clé) -> Gemini TTS (accent tunisien demandé) -> **voix arabe locale** -> voix du navigateur. Forcer un ordre : `TTS_PROVIDER=local,gemini`.
+- **Une seule voix : Gemini TTS** (accent tunisien demandé). Jamais de mélange : si le quota Gemini est épuisé, la réponse reste en texte et l'écran le signale.
+- Sans clé Gemini : voix du navigateur. Autre choix possible : `TTS_PROVIDER=local` (voix arabe locale), `elevenlabs`, ou une liste de secours `gemini,local`.
 - **Locale** : `ml/stt_server.py ... --tts facebook/mms-tts-ara` ajoute `POST /v1/audio/speech` au serveur vocal local (`LOCAL_TTS_URL=http://127.0.0.1:8000/v1`).
   Gratuite, sans limite, ~0,2 s par phrase sur GPU. Arabe standard (pas d'accent tunisien). **Licence CC-BY-NC 4.0 : démo uniquement, pas d'usage commercial.**
 - **Gemini TTS** : même clé que le LLM, voix plus expressive, mais palier gratuit ≈ 10 phrases par modèle et par jour (bascule auto entre modèles).

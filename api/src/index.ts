@@ -30,7 +30,7 @@ const env = z.object({
   ELEVENLABS_API_KEY: z.string().default(""), ELEVENLABS_VOICE_ID: z.string().default(""),
   ELEVENLABS_MODEL: z.string().default("eleven_multilingual_v2"),
   // Voix, dans l'ordre d'essai (liste séparée par des virgules) : local, elevenlabs, gemini ; "browser" = voix du navigateur seule.
-  // Vide : elevenlabs (si clé), puis local (si LOCAL_TTS_URL), puis gemini (si clé) ; le navigateur reste le dernier secours.
+  // Vide : Gemini seul (accent tunisien), une seule voix ; sans clé Gemini, voix du navigateur.
   TTS_PROVIDER: z.string().default("").refine((v) => v.split(",").map((x) => x.trim()).filter(Boolean)
     .every((x) => ["local", "gemini", "elevenlabs", "browser"].includes(x)), "TTS_PROVIDER : local | gemini | elevenlabs | browser"),
   LOCAL_TTS_URL: z.string().default(""), LOCAL_TTS_MODEL: z.string().default("facebook/mms-tts-ara"),
@@ -72,7 +72,7 @@ await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
 
 const ttsOrder = env.TTS_PROVIDER
   ? env.TTS_PROVIDER.split(",").map((x) => x.trim()).filter(Boolean)
-  : ["elevenlabs", "gemini", "local"];
+  : ["gemini"];
 const ttsChain: { label: string; p: TtsProvider }[] = [];
 for (const name of ttsOrder.includes("browser") ? [] : ttsOrder) {
   if (name === "elevenlabs" && env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID)
