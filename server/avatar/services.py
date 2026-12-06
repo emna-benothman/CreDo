@@ -7,7 +7,8 @@ from django.db import transaction
 from django.utils import timezone
 from PIL import Image
 
-from avatar import catalog
+from audit.services import record
+from avatar import catalog, traits
 from avatar.models import AvatarProfile
 from common.errors import conflict, invalid
 
@@ -38,16 +39,39 @@ def appearance_of(user):
 
 
 @transaction.atomic
-def save(user, appearance):
+def save(user, appearance, method="manual"):
+    """method says where the starting point came from ("selfie" = suggested from a photo, then edited)."""
     profile = AvatarProfile.objects.select_for_update().filter(user=user).first()
     if profile is None:
-        AvatarProfile.objects.create(user=user, appearance=appearance)
+        AvatarProfile.objects.create(user=user, appearance=appearance, method=method)
     else:
         if profile.appearance != appearance:
             profile.snapshot = ""  # the old picture no longer shows this avatar
-        profile.appearance, profile.version = appearance, profile.version + 1
+        profile.appearance, profile.version, profile.method = appearance, profile.version + 1, method
         profile.save()
     return appearance_of(user)
+
+
+def suggest_from_selfie(request, image_b64, base):
+    """Read skin, eyes and hair colour from one photo of the signed-in adult and return a starting avatar.
+
+    Nothing is saved and the photo is not kept. The body style is the one the person chose."""
+    from face import engine
+    from face.services import require_adult_with_consent
+
+    require_adult_with_consent(request.user)
+    rgb = engine.decode_image(image_b64)
+    frame = engine.analyse(rgb, identity=False)
+    if frame.faces != 1 or frame.landmarks is None:
+        return {"face_found": False}
+    if not 40 <= frame.brightness <= 225:
+        return {"face_found": True, "usable": False, "reason": "Image trop sombre ou trop éclairée."}
+    found = traits.suggest(rgb, frame)
+    appearance = {**catalog.DEFAULT, "base": base, **found["appearance"]}
+    record(request.user, "avatar.from_selfie", "privacy", request.user, request=request)
+    return {"face_found": True, "usable": True, "appearance": appearance, "detected": found["detected"],
+            "unreadable": found["unreadable"], "not_detected": found["not_detected"],
+            "note": "Une suggestion à partir des couleurs de la photo, jamais votre portrait. Modifiez tout ce que vous voulez."}
 
 
 def save_snapshot(user, image):

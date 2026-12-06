@@ -58,7 +58,7 @@ Enter the `https://…trycloudflare.com` URL in the app. Only fictional data; st
 |---|---|
 | Parent | `20 000 001` and the printed password. The first phone that signs in becomes trusted; later phones are quarantined |
 | Teen | Parent: Famille → Adam → Associer son téléphone. Teen phone: « Je suis ado » |
-| Shop QR codes | Open `http://localhost:8000/demo/merchants` on the computer and scan from the screen |
+| Shop till | Open `http://localhost:8000/demo/till` on the computer, choose a shop, type the bill (e.g. 4,500) and scan the code from the app: the price is inside the code, and each code works once. After updating, run `py -3.12 scripts/setup.py` (new migrations) and restart the backend |
 | A bill that fails and is refunded | Use a reference ending in `0000` |
 | Reset everything | `seed_demo --reset`, then **sign in again on each phone** |
 
@@ -74,6 +74,10 @@ Speech and typed messages are understood by the voice service in `api/` (Node.js
 2. Copy `api/.env.example` to `api/.env` and set `GEMINI_API_KEY` (free key at aistudio.google.com/apikey). Optional: `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` for a Tunisian voice when Gemini's free quota is used up.
 3. `py -3.12 scripts/serve.py` starts the backend **and** the voice service (port 3000). Allow it through the firewall on private networks: the phone connects to it directly.
 4. In the app, the first message asks the user to accept « l'assistant en ligne » (the model receives their words, never their balances).
+
+**Wake word.** A spoken command must start with **« Credo »** (« Credo, 9addech 3andi flous ? », « كريدو، قداش عندي فلوس »). Without it nothing is done and the app says so; typed messages need no wake word, and an answer to a question CreDo just asked (« quel Ahmed ? ») does not either. It is not a security measure: money is still protected by the signed confirmation. `WAKE_WORD=off` in `api/.env` disables it.
+
+**Voice quota.** Gemini's free tier allows only about ten voice requests a day per model. CreDo makes one request per answer and tries the three voice models in turn; when all are used up the answer is read by Piper on this computer (Standard Arabic) or the phone's own voice. For a Tunisian accent that never runs out, give `api/.env` an Azure Speech key (free tier: 500 000 characters a month): it is then tried first.
 
 Without a key the service is not started: the assistant screen says so and typed messages use the simplified rules below.
 

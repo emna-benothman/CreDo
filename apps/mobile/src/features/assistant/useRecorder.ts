@@ -1,8 +1,9 @@
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
+import { getRecordingPermissionsAsync, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Platform } from "react-native";
 
+import { type MicState, micState } from "./micPermission";
 import { readAudio } from "./readAudio";
 import { mimeOf } from "./voiceProtocol";
 
@@ -30,9 +31,14 @@ export function useRecorder(onAudio: (base64: string, mime: string) => Promise<v
     }
   }, [onAudio, recorder]);
 
+  /** Where the microphone permission stands, without asking. */
+  const permission = useCallback(async (): Promise<MicState> => micState(await getRecordingPermissionsAsync()), []);
+  /** Shows the system's own question (the phone only ever shows it once per install, unless it was never answered). */
+  const askPermission = useCallback(async (): Promise<MicState> => micState(await requestRecordingPermissionsAsync()), []);
+
   const start = useCallback(async () => {
-    const permission = await requestRecordingPermissionsAsync();
-    if (!permission.granted) throw new Error("Le micro n’est pas autorisé. Vous pouvez écrire votre demande.");
+    if ((await permission()) !== "granted" && (await askPermission()) !== "granted")
+      throw new Error("Le micro n’est pas autorisé. Vous pouvez écrire votre demande.");
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
     await recorder.prepareToRecordAsync();
     recorder.record();
@@ -42,5 +48,5 @@ export function useRecorder(onAudio: (base64: string, mime: string) => Promise<v
   }, [recorder, stop]);
 
   useEffect(() => () => { void stop(false).catch(() => {}); }, [stop]);
-  return { recording, start, stop };
+  return { recording, start, stop, permission, askPermission };
 }

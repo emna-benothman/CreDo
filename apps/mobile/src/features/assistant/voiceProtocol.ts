@@ -8,6 +8,8 @@ export type ServerMessage =
   | { type: "assistant_text"; turn: number; text: string; spoken: string }
   | { type: "audio"; turn: number; mime: string; data: string }
   | { type: "tts_failed"; turn: number }
+  /** A spoken command that did not start with « Credo »: nothing was done. */
+  | { type: "wake_missing"; turn: number; text: string }
   | { type: "interrupted"; turn: number }
   | { type: "error"; code: string }
   | { type: "ui_action"; turn: number; action: UiAction }

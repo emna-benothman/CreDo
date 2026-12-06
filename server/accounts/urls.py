@@ -12,6 +12,7 @@ urlpatterns = [
     path("auth/logout", views.logout),
     path("auth/recovery", views.recovery),
     path("me", views.me),
+    path("me/questionnaire", views.my_questionnaire),
     path("auth/password", views.password),
     path("sessions", views.sessions),
     path("sessions/revoke-others", views.revoke_others),

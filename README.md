@@ -1,6 +1,6 @@
 # CreDo
 
-A family wallet prototype for Tunisia: pocket money, QR payments, parent approvals, savings, a talking 3D avatar assistant (text and voice) and experimental face verification.
+A family wallet prototype for Tunisia (see [docs/JURY_BRIEF.md](docs/JURY_BRIEF.md) for the answers to the jury's remarks): pocket money, QR payments, parent approvals, savings, a talking 3D avatar assistant (text and voice) and experimental face verification.
 
 **Demonstration only. No real money, no bank, no real customer data.**
 

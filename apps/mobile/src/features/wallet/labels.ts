@@ -67,6 +67,7 @@ export function notificationText(n: NotificationItem): { title: string; body: st
     case "device.enrollment_requested": return { title: "Un appareil demande l’accès", body: `${p.device}. N’acceptez que si vous l’avez devant vous.`, icon: "shield" };
     case "device.recovered": return { title: "Code de récupération utilisé", body: `${p.device} est désormais reconnu.`, icon: "shield" };
     case "security.stepup_failed": return { title: "Confirmation refusée", body: "Une signature invalide a été rejetée.", icon: "shield" };
+    case "security.face_failed": return { title: "Visage non reconnu", body: "Une vérification du visage a échoué sur votre compte. Si ce n’est pas vous, changez de mot de passe et vérifiez vos appareils.", icon: "shield" };
     case "security.session_revoked": return { title: "Session fermée par sécurité", body: "Un ancien jeton a été réutilisé.", icon: "shield" };
     case "rules.changed": return { title: "Vos règles ont changé", body: "Consultez ce qu’il vous reste aujourd’hui.", icon: "users" };
     case "rules.frozen": return { title: "Dépenses gelées", body: "Votre parent a mis vos dépenses en pause.", icon: "snow" };

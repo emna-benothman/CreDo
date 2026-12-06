@@ -3,14 +3,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 import { api, refreshSession, tokens } from "@/api/client";
 import { loadApiOrigin } from "@/api/config";
-import type { Me, SessionPayload } from "@/api/types";
+import type { Me, Questionnaire, SessionPayload } from "@/api/types";
 import { deviceDescription, sign } from "@/security/device";
 import { storage } from "@/security/storage";
 
-type Onboarding = "codes" | "profile" | "avatar" | null;
+type Onboarding = "codes" | "profile" | "avatar" | "face" | "child" | null;
 type Status = "loading" | "offline" | "signedOut" | "quarantined" | "ready";
 
-type RegisterForm = { login: string; password: string; display_name: string; birth_year: number; family_name?: string };
+type RegisterForm = { login: string; password: string; display_name: string; birth_year: number; family_name?: string; questionnaire?: Questionnaire };
 
 type Session = {
   status: Status;

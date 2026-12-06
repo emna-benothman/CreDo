@@ -18,6 +18,7 @@ from common.crypto import sha256_hex
 from common.errors import ApiError, conflict, forbidden, not_found
 from face import challenges, engine
 from face.models import FaceCheck, FaceTemplate, LivenessSession
+from notify.services import send
 
 MODEL_NAME = "sface_2021dec"
 SESSION_SECONDS = 120
@@ -144,6 +145,13 @@ def complete(request, session_id):
             if real:
                 FaceTemplate.objects.update_or_create(
                     user=user, defaults={"ciphertext": _seal([probe]), "model_name": MODEL_NAME})
+                # Registering a face protects the account straight away: if someone else gets into this
+                # account or holds the unlocked phone, a sensitive action also asks for the owner's face.
+                # Turning it off later needs the password, and it cannot lock the owner out of that.
+                if not user.face_required_for_sensitive:
+                    user.face_required_for_sensitive = True
+                    user.save(update_fields=["face_required_for_sensitive"])
+                    send(user, "security.settings_changed", params={"what": "face_required_on"})
             outcome = {"passed": real}
         else:
             template = FaceTemplate.objects.filter(user=user).first()
@@ -152,6 +160,8 @@ def complete(request, session_id):
             similarity = float(np.dot(_open(template.ciphertext)[0], probe))
             passed = real and similarity >= settings.FACE_MATCH_THRESHOLD
             FaceCheck.objects.create(user=user, auth_session=request.auth, passed=passed, similarity=similarity)
+            if not passed:
+                _alert_failed_check(user)
             outcome = {"passed": passed, "valid_seconds": settings.FACE_CHECK_VALID_SECONDS if passed else 0}
         _end(item, "passed" if outcome["passed"] else "failed")
         record(user, f"face.{item.purpose}", "privacy", item,
@@ -160,6 +170,22 @@ def complete(request, session_id):
         # Deliberately vague: do not teach an attacker which test failed.
         outcome["reason"] = "La vérification n'a pas abouti. Améliorez l'éclairage et recommencez."
     return {**outcome, "purpose": item.purpose}
+
+
+def _alert_failed_check(user):
+    """A face that is not the owner's: tell the owner (once every ten minutes, so it cannot be used to spam)."""
+    since = timezone.now() - timedelta(minutes=10)
+    if not user.notifications.filter(kind="security.face_failed", created_at__gt=since).exists():
+        send(user, "security.face_failed", params={})
+
+
+def requires_face(user, payload):
+    """Does this action need a fresh face check? Yes when the owner asked for it, and always for a large
+    amount once a face is registered: an unlocked phone should not be enough to move a lot of money."""
+    if user.face_required_for_sensitive:
+        return True
+    big = payload.get("amount_millimes", 0) >= settings.FACE_ALWAYS_ABOVE_MILLIMES
+    return big and FaceTemplate.objects.filter(user=user).exists()
 
 
 def expression(request, image_b64):

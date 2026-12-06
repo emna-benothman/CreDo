@@ -48,6 +48,8 @@ export default function ConfirmPayment() {
             {problem && <Banner tone="err">{problem}</Banner>}
           </>
         )}
+        {target.kind === "merchant" && <Mute center>Le prix est fixé par la caisse du commerçant : rien à saisir.</Mute>}
+        {target.pay_before && <Mute center>Ce code est maintenant à vous seul. Payez avant {new Date(target.pay_before).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}, sinon il expire.</Mute>}
         {balance !== undefined && <Mute>Solde disponible : {formatDT(balance)}</Mute>}
       </Card>
       <Button label="Vérifier" onPress={review} />

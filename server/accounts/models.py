@@ -41,6 +41,8 @@ class User(AbstractBaseUser):
     # Set only by the demo seed so that a seeded parent can trust a first phone.
     allow_first_device = models.BooleanField(default=False)
     face_required_for_sensitive = models.BooleanField(default=False)
+    # Answers to the sign-up questionnaire (accounts.questionnaire). Empty for older accounts.
+    onboarding = models.JSONField(default=dict, blank=True)
 
     USERNAME_FIELD = "id"
     objects = UserManager()

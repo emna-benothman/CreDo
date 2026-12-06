@@ -16,6 +16,11 @@ class QrCode(UUIDModel):
     single_use = models.BooleanField(default=False)
     expires_at = models.DateTimeField(null=True, blank=True)
     used_at = models.DateTimeField(null=True, blank=True)
+    # The first person to scan a code owns it. Nobody else can scan it, and the owner has
+    # qr.services.SCAN_SECONDS left to pay: a scanned code never comes back to life.
+    claimed_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="claimed_codes")
+    claimed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.CheckConstraint(

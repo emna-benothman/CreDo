@@ -51,7 +51,8 @@ const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 
 let head = null, THREE = null, appearance = { ...catalog.default }, glasses = null, queue = [], ready = false;
 
-const colour = (group, id) => (catalog[group].find((x) => x.id === id) || catalog[group][0]).color;
+const choice = (group, id) => catalog[group].find((x) => x.id === id) || catalog[group][0];
+const colour = (group, id) => choice(group, id).color;
 // Material name fragments in the MPFB model.
 const PARTS = [["skin", "Human.body"], ["hair", "ponytail"], ["hair", "eyebrow"], ["eyes", "high-poly"], ["outfit", "casualsuit"]];
 
@@ -63,11 +64,75 @@ function paint() {
       if (part && material.color) {
         // Multiply the model's own colour, so that a "natural" tint changes nothing.
         material.userData.original ||= material.color.clone();
-        material.color.copy(material.userData.original).multiply(new THREE.Color(colour(part[0], appearance[part[0]])));
+        const picked = choice(part[0], appearance[part[0]]);
+        material.color.copy(material.userData.original).multiply(new THREE.Color(picked.color));
+        // A gain above 1 (the fairest skin) brightens the model's own texture instead of darkening it.
+        if (picked.gain) material.color.multiplyScalar(picked.gain);
       }
     }
   });
+  wearHair();
   wearGlasses(appearance.glasses);
+}
+
+// The three styles share one model and differ by hair: the model's own ponytail, or short hair grown from
+// the skull itself (the triangles of the head above a hairline, pushed out a few millimetres), so that it
+// fits every head the model can show and moves with it.
+let shortHair = null;
+const CUTS = {
+  // [front hairline height, side hairline height, nape height, thickness], in metres in the Head bone's space.
+  crop: [0.156, 0.128, 0.075, 0.0042],
+  soft: [0.146, 0.118, 0.052, 0.0058],
+};
+function buildShortHair(base) {
+  const skin = head.armature.getObjectByName("Human");
+  const bone = head.armature.getObjectByName("Head");
+  const left = head.armature.getObjectByName("LeftEye"), right = head.armature.getObjectByName("RightEye");
+  if (!skin || !skin.isSkinnedMesh || !bone || !left || !right) return null;
+  head.armature.updateMatrixWorld(true);
+  const [front, side, nape, thick] = CUTS[base.cut || "crop"];
+  const geometry = skin.geometry, count = geometry.attributes.position.count;
+  const eye = (b) => bone.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+  const eyeGap = eye(left).distanceTo(eye(right));
+  const k = eyeGap / 0.0649; // this model's head size against the one the heights above were measured on
+  const local = [], v = new THREE.Vector3();
+  const wanted = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    skin.getVertexPosition(i, v);
+    const p = bone.worldToLocal(v.applyMatrix4(skin.matrixWorld)).divideScalar(k);
+    local.push(p);
+    const back = p.z < -0.045, ear = Math.abs(p.x) > 0.07 && p.z > -0.045 && p.z < 0.03 && p.y < side;
+    wanted[i] = !ear && (p.y > front || (Math.abs(p.x) > 0.06 && p.y > side && p.z < 0.06) || (back && p.y > side) || (p.z < -0.07 && p.y > nape)) ? 1 : 0;
+  }
+  const index = geometry.index.array, kept = [];
+  for (let t = 0; t < index.length; t += 3) if (wanted[index[t]] && wanted[index[t + 1]] && wanted[index[t + 2]]) kept.push(index[t], index[t + 1], index[t + 2]);
+  if (kept.length < 300) return null;
+  const hair = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "skinIndex", "skinWeight"]) hair.setAttribute(name, geometry.attributes[name]);
+  // Push the copy out along the surface by the thickness, in the geometry's own units.
+  const out = geometry.attributes.position.clone(), normal = geometry.attributes.normal;
+  // Geometry units per metre of the Head bone's space, from the same two eyes seen in both.
+  const inMesh = (b) => skin.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+  const unit = inMesh(left).distanceTo(inMesh(right)) / eyeGap;
+  const push = thick * k * unit;
+  for (let i = 0; i < count; i++) if (wanted[i]) {
+    out.setXYZ(i, out.getX(i) + normal.getX(i) * push, out.getY(i) + normal.getY(i) * push, out.getZ(i) + normal.getZ(i) * push);
+  }
+  hair.setAttribute("position", out);
+  hair.setIndex(kept);
+  const picked = choice("hair", appearance.hair);
+  const colour3 = new THREE.Color(0x543727).multiply(new THREE.Color(picked.color));
+  const mesh = new THREE.SkinnedMesh(hair, new THREE.MeshStandardMaterial({ color: colour3, roughness: 0.93, metalness: 0 }));
+  mesh.bind(skin.skeleton, skin.bindMatrix);
+  mesh.frustumCulled = false;
+  skin.parent.add(mesh);
+  return mesh;
+}
+function wearHair() {
+  const base = catalog.bases.find((b) => b.id === appearance.base) || catalog.bases[0];
+  head.armature.traverse((object) => { if (object.isMesh && /ponytail/i.test(object.name)) object.visible = base.hairstyle === "ponytail"; });
+  if (shortHair) { shortHair.removeFromParent(); shortHair.geometry.dispose(); shortHair.material.dispose(); shortHair = null; }
+  if (base.hairstyle === "short") shortHair = buildShortHair(base);
 }
 
 // Simple glasses made here, attached to the head bone and placed between the eyes.
@@ -297,6 +362,7 @@ window.credoStage = {
   mouth: () => (head ? VISEMES.filter((v) => v !== "sil").reduce((top, v) => Math.max(top, head.mtAvatar["viseme_" + v]?.value || 0), 0) : null),
   speaking: () => current !== null,
   state: () => state,
+  debug: () => ({ head, THREE }), // for the screenshot script only: this page holds no user data
 };
 
 async function boot() {

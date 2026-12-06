@@ -186,6 +186,10 @@ def register_parent(request, data):
                 display_name=data["display_name"].strip(), birth_year=data["birth_year"])
             create_family(user, data.get("family_name") or f"Famille de {user.display_name}")
             wallet_of(user)
+            if data.get("questionnaire"):
+                from accounts import questionnaire
+
+                questionnaire.apply(user, data["questionnaire"])
             device = attach_device(user, data["device"], trusted=True, via="signup")
             codes = new_recovery_codes(user)
             session, access, refresh = open_session(user, device, request)

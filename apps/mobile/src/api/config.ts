@@ -13,7 +13,10 @@ export function defaultApiOrigin(): string {
 }
 
 export async function loadApiOrigin(): Promise<string> {
-  current = (await storage.get(KEY)) || defaultApiOrigin();
+  let saved = await storage.get(KEY);
+  // Port 8081 is Expo's bundler, never the CreDo backend: a saved address ending in it is a mistake, so forget it.
+  if (saved && /:8081$/.test(saved.trim().replace(/\/+$/, ""))) { await storage.remove(KEY); saved = null; }
+  current = saved || defaultApiOrigin();
   return current;
 }
 
@@ -21,6 +24,7 @@ export const apiOrigin = () => current ?? defaultApiOrigin();
 
 export async function saveApiOrigin(value: string): Promise<void> {
   const clean = value.trim().replace(/\/+$/, "");
+  if (/:8081$/.test(clean)) throw new Error("Le port 8081 est celui d’Expo. L’adresse du serveur CreDo se termine par :8000.");
   if (clean) await storage.set(KEY, clean);
   else await storage.remove(KEY);
   current = clean || defaultApiOrigin();

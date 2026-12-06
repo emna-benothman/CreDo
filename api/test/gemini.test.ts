@@ -156,6 +156,14 @@ describe("Voix Gemini (TTS)", () => {
     await expect(tts.synthesize("x")).rejects.toThrow("HTTP 429 (quota)");
   });
 
+  it("sans consigne de style, seul le texte est envoyé : la consigne serait lue à voix haute", async () => {
+    const { GeminiTts } = await import("../src/tts/provider.js");
+    const calls: Call[] = [];
+    const wav = json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: Buffer.from("RIFFxxxx").toString("base64") } }] } }] });
+    await new GeminiTts("k", "m", "Puck", undefined, fakeFetch([wav], calls)).synthesize("عندك مية دينار");
+    expect(calls[0]!.body.contents[0].parts[0].text).toBe("عندك مية دينار");
+  });
+
   it("quota épuisé (429) : passe au modèle suivant et met le modèle de côté le temps demandé", async () => {
     const { GeminiTts } = await import("../src/tts/provider.js");
     let clock = 0;

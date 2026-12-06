@@ -100,7 +100,7 @@ describe("enregistrement encodé (m4a du téléphone)", () => {
   it("passe tel quel au STT, qui le décode, puis l'IA répond", async () => {
     const seen: AudioFile[] = [];
     const stt: SttProvider = { name: "fake", transcribe: async () => { throw new Error("pcm attendu"); },
-      transcribeFile: async (f) => { seen.push(f); return { text: "9adeh 3andi", confidence: 0.9 }; } };
+      transcribeFile: async (f) => { seen.push(f); return { text: "Credo 9adeh 3andi", confidence: 0.9 }; } };
     const { repo } = backend({ op_epoch: () => ({ value: 0 }), account_kind: () => ({ value: "adult" }), contact_names: () => ({ items: [] }) });
     const llm: LlmClient = { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "3andek 70 DT" }] }) };
     const app = await buildApp({ repo, sessionSecret: SECRET, deviceAuth: { verify: async () => false },
@@ -115,7 +115,7 @@ describe("enregistrement encodé (m4a du téléphone)", () => {
     const waitFor = async (type: string) => { for (let i = 0; i < 100; i++) { const m = messages.find((x) => x.type === type); if (m) return m; await new Promise((r) => setTimeout(r, 30)); } throw new Error("timeout " + type); };
     await waitFor("ready");
     ws.send(JSON.stringify({ type: "audio_file", mime: "audio/mp4", data: Buffer.alloc(2000, 1).toString("base64") }));
-    expect((await waitFor("transcript")).text).toBe("9adeh 3andi");
+    expect((await waitFor("transcript")).text).toBe("Credo 9adeh 3andi");
     expect((await waitFor("assistant_text")).text).toBe("3andek 70 DT");
     expect(seen[0]).toMatchObject({ mime: "audio/mp4" });
     ws.send(JSON.stringify({ type: "audio_file", mime: "text/html", data: "AAAA" }));

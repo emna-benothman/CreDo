@@ -36,7 +36,10 @@ export class GeminiTts implements TtsProvider {
     private apiKey: string,
     models: string | string[] = DEFAULT_GEMINI_TTS_MODELS,
     private voiceName = "Puck",
-    private style = "Lis ce texte à voix haute avec un VRAI accent tunisien de Tunis (derja, pas arabe classique ni accent oriental), ton chaleureux, complice et drôle, rythme naturel :",
+    // Vide par défaut : une consigne de style écrite devant le texte est LUE À VOIX HAUTE par ces modèles (mesuré :
+    // « Lis ce texte à voix haute avec un vrai accent tunisien… » prononcé avant chaque réponse, et deux fois plus lent).
+    // Le texte est déjà en derja en lettres arabes ; l'accent vient de lui et de la voix choisie.
+    private style = "",
     private fetchImpl: typeof fetch = fetch,
     private now: () => number = Date.now,
   ) {
@@ -71,8 +74,7 @@ export class GeminiTts implements TtsProvider {
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: `${this.style}
-${text}` }] }],
+          contents: [{ role: "user", parts: [{ text: this.style ? `${this.style}\n${text}` : text }] }],
           generationConfig: { responseModalities: ["AUDIO"],
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voiceName } } } },
         }),

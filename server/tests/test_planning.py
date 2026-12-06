@@ -20,15 +20,11 @@ def allowance(parent, teen, amount=5_000, frequency="weekly", first=None):
                             data=body, method="put")
 
 
-def shop_qr(phone, name):
-    from payments.models import Merchant
-    from qr.services import merchant_text
-
-    return phone.post("/qr/resolve", {"code": merchant_text(Merchant.objects.get(name__startswith=name))}).json()
-
-
 def pay(phone, name, amount):
-    return phone.post("/payments", {"qr_id": shop_qr(phone, name)["qr_id"], "amount_millimes": amount}, key=new_key())
+    from tests.helpers import shop_code
+
+    return phone.post("/payments", {"qr_id": shop_code(phone, amount, name=name)["qr_id"], "amount_millimes": amount},
+                      key=new_key())
 
 
 def kinds(phone):

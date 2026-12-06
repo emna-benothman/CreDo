@@ -98,6 +98,7 @@ REST_FRAMEWORK = {
         "assistant": "30/min",
         "voice": "30/min",
         "diagnostics": "120/min",
+        "till": "120/min",
     },
 }
 
@@ -105,6 +106,8 @@ REST_FRAMEWORK = {
 ACCESS_TOKEN_SECONDS = 15 * 60
 REFRESH_TOKEN_SECONDS = 7 * 24 * 3600
 STEPUP_SECONDS = 90
+# The demonstration till page prints the shops' till keys: switch it off outside a demonstration.
+DEMO_TILL = env("DEMO_TILL", "true").lower() == "true"
 # Real deployments: 24 hours. Shortened for the demonstration and labelled as such in the app.
 RECOVERY_COOLDOWN_SECONDS = int(env("RECOVERY_COOLDOWN_SECONDS", "600"))
 BILL_SETTLE_SECONDS = int(env("BILL_SETTLE_SECONDS", "15"))
@@ -116,6 +119,9 @@ FACE_MATCH_THRESHOLD = float(env("FACE_MATCH_THRESHOLD", "0.363"))
 # Anti-spoof "real minus fake" score a frontal photo must reach. 0 = the model's own midpoint.
 FACE_SPOOF_MIN_MARGIN = float(env("FACE_SPOOF_MIN_MARGIN", "0"))
 FACE_CHECK_VALID_SECONDS = 120
+# From this amount (200 DT) a sensitive action asks for a face check whenever a face is registered,
+# even if the owner did not turn the requirement on.
+FACE_ALWAYS_ABOVE_MILLIMES = int(env("FACE_ALWAYS_ABOVE_MILLIMES", "200000"))
 # +1 or -1: sign of the head yaw when the user turns to their own left. Verify on each phone model.
 FACE_YAW_LEFT_SIGN = int(env("FACE_YAW_LEFT_SIGN", "1"))
 

@@ -7,7 +7,7 @@
     "start": "expo start",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/keys.test.mjs tests/format.test.mjs tests/stepup.test.mjs"
+    "test": "node --experimental-strip-types --test tests/keys.test.mjs tests/format.test.mjs tests/stepup.test.mjs tests/mic.test.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/plus-jakarta-sans": "0.4.2",

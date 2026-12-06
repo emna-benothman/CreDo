@@ -27,7 +27,21 @@ export type Me = {
   family?: { id: string; name: string } | null;
   avatar?: Appearance;
   face_required_for_sensitive?: boolean;
+  /** Answers to the sign-up questions (null for accounts made before them). */
+  onboarding?: Questionnaire | null;
+  /** What to suggest after sign-up, in order, from those answers. */
+  next_steps?: ("recovery_codes" | "avatar" | "face" | "add_child")[];
   cooldown_until?: string | null;
+};
+
+export type Questionnaire = {
+  goals: ("pocket_money" | "pay_shops" | "send_family" | "budget" | "bills")[];
+  household: "alone" | "one_child" | "two_children" | "three_plus";
+  language: "fr" | "aeb" | "en";
+  region: string;
+  protection: "standard" | "strong";
+  assistant: "voice" | "text" | "both";
+  avatar: "selfie" | "manual";
 };
 
 export type SessionPayload = {
@@ -115,7 +129,8 @@ export type Biller = {
   reference_regex: string;
 };
 
-export type QrIssued = { qr_id: string; code: string; amount_millimes: number | null; note: string; expires_at: string };
+export type QrState = "waiting" | "scanned" | "paid" | "expired";
+export type QrIssued = { qr_id: string; code: string; amount_millimes: number | null; note: string; expires_at: string; state: QrState };
 
 export type QrTarget = {
   qr_id: string;
@@ -125,6 +140,8 @@ export type QrTarget = {
   amount_millimes: number | null;
   note: string;
   in_family: boolean;
+  /** The scanner owns the code and must pay before this moment, after which it is dead. */
+  pay_before?: string | null;
 };
 
 export type Spending = {
@@ -245,10 +262,22 @@ export type Alerts = {
 
 export type Tip = { kind: string; title: string; text: string };
 
+export type AvatarSuggestion = {
+  face_found: boolean;
+  usable?: boolean;
+  reason?: string;
+  appearance?: Appearance;
+  detected?: Record<string, { value: string }>;
+  unreadable?: string[];
+  not_detected?: string[];
+  note?: string;
+};
+
 export type AvatarCatalog = {
   bases: { id: string; label: string }[];
-  skin: { id: string; color: string }[];
-  hair: { id: string; color: string }[];
+  /** swatch: the colour as it will look on the avatar; color is only the multiplier. */
+  skin: { id: string; color: string; swatch?: string }[];
+  hair: { id: string; color: string; swatch?: string }[];
   eyes: { id: string; color: string }[];
   outfit: { id: string; color: string }[];
   glasses: string[];

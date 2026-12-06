@@ -4,7 +4,7 @@ import { api } from "@/api/client";
 import { useMe, useSession } from "@/session/SessionContext";
 import { Button, Card, Chips, ErrorText, Field, Txt } from "@/ui/components";
 
-const GOVERNORATES = ["Tunis", "Ariana", "Ben Arous", "Manouba", "Nabeul", "Zaghouan", "Bizerte", "Béja", "Jendouba", "Le Kef", "Siliana", "Sousse", "Monastir", "Mahdia", "Sfax", "Kairouan", "Kasserine", "Sidi Bouzid", "Gabès", "Médenine", "Tataouine", "Gafsa", "Tozeur", "Kébili"];
+export const GOVERNORATES = ["Tunis", "Ariana", "Ben Arous", "Manouba", "Nabeul", "Zaghouan", "Bizerte", "Béja", "Jendouba", "Le Kef", "Siliana", "Sousse", "Monastir", "Mahdia", "Sfax", "Kairouan", "Kasserine", "Sidi Bouzid", "Gabès", "Médenine", "Tataouine", "Gafsa", "Tozeur", "Kébili"];
 
 export function ProfileForm({ saveLabel, onSaved }: { saveLabel: string; onSaved: () => void }) {
   const me = useMe();

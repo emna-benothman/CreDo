@@ -5,15 +5,7 @@ from audit.models import AuditEvent
 from ledger.models import JournalTransaction, LedgerAccount, Posting
 from ledger.services import discrepancies, funding_account, post, wallet_of
 from payments.models import Biller, BillOrder, Merchant
-from qr.services import merchant_text
-from tests.helpers import balance, new_key, send_money, topup
-
-
-def shop_code(phone, index=0):
-    merchant = Merchant.objects.order_by("name")[index]
-    resolved = phone.post("/qr/resolve", {"code": merchant_text(merchant)})
-    assert resolved.status_code == 200, resolved.json()
-    return resolved.json()
+from tests.helpers import balance, new_key, send_money, shop_code, topup
 
 
 def pay(phone, qr_id, amount, key=None):
@@ -134,11 +126,11 @@ def funded(parent, teen, amount=50_000):
 
 def test_teen_pays_within_limits_then_needs_approval(parent, teen):
     funded(parent, teen)
-    code = shop_code(teen)
-    assert code["to"].endswith("(démo)") and code["amount_millimes"] is None
-    paid = pay(teen, code["qr_id"], 6500)
+    code = shop_code(teen, 6500)
+    assert code["to"].endswith("(démo)") and code["amount_millimes"] == 6500
+    paid = pay(teen, code["qr_id"], None)
     assert paid.status_code == 201 and paid.json()["balance_after_millimes"] == 43_500
-    waiting = pay(teen, code["qr_id"], 14_000)
+    waiting = pay(teen, shop_code(teen, 14_000)["qr_id"], None)
     assert waiting.status_code == 202 and waiting.json()["reasons"] == ["over_per_payment_limit", "over_daily_limit"]
     assert balance(teen) == 43_500  # nothing moved
     approval_id = waiting.json()["approval_id"]
@@ -156,19 +148,17 @@ def test_teen_pays_within_limits_then_needs_approval(parent, teen):
 
 def test_daily_limit_accumulates(parent, teen):
     funded(parent, teen)
-    code = shop_code(teen)
-    assert pay(teen, code["qr_id"], 10_000).status_code == 201
-    assert pay(teen, code["qr_id"], 10_000).status_code == 201
-    third = pay(teen, code["qr_id"], 100)
+    for _ in range(2):
+        assert pay(teen, shop_code(teen, 10_000)["qr_id"], None).status_code == 201
+    third = pay(teen, shop_code(teen, 100)["qr_id"], None)
     assert third.status_code == 202 and third.json()["reasons"] == ["over_daily_limit"]
 
 
 def test_frozen_teen_cannot_spend_even_with_an_older_approval(parent, teen):
     funded(parent, teen)
-    code = shop_code(teen)
-    approval_id = pay(teen, code["qr_id"], 14_000).json()["approval_id"]
+    approval_id = pay(teen, shop_code(teen, 14_000)["qr_id"], None).json()["approval_id"]
     parent.post(f"/family/children/{teen.user['id']}/freeze")
-    assert pay(teen, code["qr_id"], 100).json()["error"]["code"] == "rule_denied"
+    assert pay(teen, shop_code(teen, 100)["qr_id"], None).json()["error"]["code"] == "rule_denied"
     refused = parent.confirmed(f"/approvals/{approval_id}/approve", "approval.approve",
                                {"approval_id": approval_id}, data={}, key=new_key())
     assert refused.json()["error"]["code"] == "rule_denied"
@@ -176,8 +166,7 @@ def test_frozen_teen_cannot_spend_even_with_an_older_approval(parent, teen):
 
 
 def test_teen_without_funds_gets_no_approval_request(parent, teen):
-    code = shop_code(teen)
-    assert pay(teen, code["qr_id"], 14_000).json()["error"]["code"] == "insufficient_funds"
+    assert pay(teen, shop_code(teen, 14_000)["qr_id"], None).json()["error"]["code"] == "insufficient_funds"
     assert parent.get("/approvals").json()["results"] == []
 
 
@@ -221,6 +210,7 @@ def test_payment_request_is_single_use_and_amount_is_fixed(parent, teen, strange
 def test_qr_refusals(parent):
     own = parent.get("/qr/me").json()
     assert parent.post("/qr/resolve", {"code": own["code"]}).status_code == 400
+    assert parent.get("/qr/me").json()["qr_id"] == own["qr_id"]  # nobody scanned it: the same code is shown
     assert parent.post("/qr/resolve", {"code": "https://example.com"}).json()["error"]["code"] == "qr_foreign"
     assert parent.post("/qr/resolve", {"code": "credo://q/1/inconnu"}).status_code == 404
 
@@ -286,8 +276,8 @@ def test_teen_bill_follows_the_rules(parent, teen):
 
 def test_history_filters_and_receipt(parent, teen):
     funded(parent, teen)
-    code = shop_code(teen, 1)
-    pay(teen, code["qr_id"], 2500)
+    code = shop_code(teen, 2500, index=1)
+    pay(teen, code["qr_id"], None)
     assert len(teen.get("/transactions?direction=out").json()["results"]) == 1
     found = teen.get(f"/transactions?q={code['to'][:5]}").json()["results"]
     assert len(found) == 1

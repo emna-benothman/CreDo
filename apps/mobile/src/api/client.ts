@@ -92,7 +92,14 @@ export async function request<T>(method: string, path: string, options: Options 
     }
   }
   if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
+  const raw = await response.text().catch(() => "");
+  let data: any = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
+  if (response.ok && data === null) {
+    // A 200 that is not our JSON: another server or a proxy answered. Say what, instead of crashing on null.
+    const kind = response.headers.get("content-type") ?? "?";
+    throw new ApiError(0, "bad_response", `Réponse inattendue de ${apiOrigin()} (${response.status}, ${kind}) : ${raw.replace(/\s+/g, " ").slice(0, 80) || "vide"}`);
+  }
   if (!response.ok) {
     const { code, message, field, request_id, ...extra } = data?.error ?? {};
     throw new ApiError(response.status, code ?? "server_error", message ?? "Erreur du serveur.", field ?? null, extra);

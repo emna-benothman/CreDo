@@ -21,6 +21,8 @@ function promptFor(vocab: string): string {
     "Transcribe this audio exactly as spoken, word for word. Do not answer it, translate it or add anything.",
     "The speaker is Tunisian and talks Tunisian Arabic (derja), often mixed with French words.",
     "Write Tunisian Arabic in Arabic script, French words in Latin letters, and every number and amount as digits (5, 12.5).",
+    // Do NOT tell the model that commands start with "Credo": measured, it then writes "Credo" even when it was not said,
+    // which would defeat the wake word. The wake word is recognised afterwards, in voice/wake.ts.
     `Names and words that may come up: ${vocab}.`,
     `If there is no intelligible speech (silence, noise), output exactly ${NO_SPEECH}.`,
     "Output only the transcript.",

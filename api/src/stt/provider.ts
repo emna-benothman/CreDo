@@ -51,7 +51,8 @@ export class OpenAICompatibleStt implements SttProvider {
 
 export interface Transcription { text: string; confidence: number | null; amountDisagreement: boolean }
 
-const BASE_VOCAB = ["CreDo", "STEG", "SONEDE", "dinar", "dinars", "millimes", "flousi", "solde", "transfert", "ab3ath", "3ayyet"];
+// "CreDo" is not in this list on purpose: as a hint it makes the recogniser write the wake word when it was not said.
+const BASE_VOCAB = ["STEG", "SONEDE", "dinar", "dinars", "millimes", "flousi", "solde", "transfert", "ab3ath", "3ayyet"];
 const normTok = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 export function buildVocabularyPrompt(contactNames: string[] = []): string {

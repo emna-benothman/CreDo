@@ -58,9 +58,9 @@ def require_stepup(request, action, params):
                 or payload.get("amount_millimes", 0) > actions.COOLDOWN_AMOUNT_LIMIT):
             raise ApiError("cooldown", "Action bloquée temporairement après une récupération de compte.", 403,
                            until=device.cooldown_until.isoformat())
-    if user.face_required_for_sensitive and actions.ACTIONS[action][1]:
-        from face.services import has_recent_check
+    from face.services import has_recent_check, requires_face
 
+    if actions.ACTIONS[action][1] and requires_face(user, payload):
         if not has_recent_check(session):
             raise ApiError("face_check_required", "Vérifiez votre visage, puis recommencez.", 403)
     challenge.consumed_at = timezone.now()

@@ -25,7 +25,8 @@ urlpatterns = [
     path("api/v1/", include(api)),
     path("avatar/stage", avatar.pages.stage),
     path("avatar/vendor/<path:path>", avatar.pages.vendor),
-    path("demo/merchants", qr.pages.demo_merchants),
+    path("demo/till", qr.pages.demo_till),
+    path("demo/merchants", qr.pages.demo_till),  # the old address of the shop codes
 ]
 
 handler404 = "common.views.not_found"

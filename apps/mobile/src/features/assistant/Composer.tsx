@@ -23,7 +23,7 @@ function Elapsed() {
     const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <Txt weight="semi">Je vous écoute… 0:{String(seconds).padStart(2, "0")}</Txt>;
+  return <Txt weight="semi" lines={1}>Dites « Credo », puis… 0:{String(seconds).padStart(2, "0")}</Txt>;
 }
 
 /** The input line. It keeps its own text, so that typing does not redraw the avatar or the conversation. */
@@ -41,7 +41,7 @@ export const Composer = React.memo(forwardRef<ComposerHandle, Props>(function Co
   };
   return (
     <Row gap={8} style={{ paddingVertical: 8 }}>
-      <Pressable onPress={onMic} disabled={busy || !voiceAvailable} accessibilityRole="button"
+      <Pressable onPress={onMic} disabled={busy} accessibilityRole="button"
         accessibilityLabel={recording ? "Arrêter l’enregistrement" : "Parler"}
         style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: recording ? theme.err : theme.tint, opacity: !voiceAvailable ? 0.4 : 1 }}>
         <Icon name={recording ? "x" : "mic"} color={recording ? brand.white : theme.accent} />

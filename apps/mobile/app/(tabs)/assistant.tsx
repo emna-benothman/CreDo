@@ -1,4 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
+import * as Linking from "expo-linking";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -62,6 +63,8 @@ export default function Assistant() {
   const [speakAnswers, setSpeakAnswers] = useState(true);
   const [settings, setSettings] = useState(false);
   const [askVoiceConsent, setAskVoiceConsent] = useState(false);
+  // The microphone question: "ask" explains, then shows the system's question; "blocked" sends to Settings.
+  const [micSheet, setMicSheet] = useState<"ask" | "blocked" | null>(null);
   const [askOnlineConsent, setAskOnlineConsent] = useState(false);
   const [simplified, setSimplified] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackTarget | null>(null);
@@ -112,6 +115,10 @@ export default function Assistant() {
       case "audio":
         turn(m.turn).gotAudio = true;
         if (speakRef.current && !voice.enqueue(m.data)) turn(m.turn).gotAudio = false;
+        break;
+      case "wake_missing":
+        // Spoken commands start with « Credo »: without it nothing was done, and the user is told why.
+        setError(`Commencez par dire « Credo », puis votre demande. J’ai entendu : « ${m.text} ».`);
         break;
       case "tts_failed": {
         const t = turn(m.turn);
@@ -242,10 +249,15 @@ export default function Assistant() {
     setError(null);
     try {
       if (recorder.recording) return await recorder.stop();
+      // A greyed-out microphone that does nothing looks broken: say why.
+      if (status.data?.voice_service === false) return setError("Le service vocal n’est pas démarré sur ce serveur : lancez scripts/serve.py (clé Gemini dans api/.env). Vous pouvez écrire votre demande.");
       stopSpeaking(); // speaking to the avatar interrupts it
       Keyboard.dismiss();
       const consents = await api.get<{ results: { purpose: string; granted: boolean }[] }>("/consents");
       if (!consents.results.find((c) => c.purpose === "voice_processing")?.granted) return setAskVoiceConsent(true);
+      // The phone's microphone question is always put to the user before the first recording, never skipped or hidden.
+      const mic = await recorder.permission();
+      if (mic !== "granted") return setMicSheet(mic);
       await recorder.start();
     } catch (e) {
       setError(errorText(e));
@@ -307,7 +319,7 @@ export default function Assistant() {
             ListEmptyComponent={(
               <View>
                 <Txt size={17} weight="bold">Bonjour {me.display_name}</Txt>
-                <Mute style={{ marginBottom: 10 }}>Touchez un exemple, écrivez ou parlez. Rien ne bouge sans votre confirmation.</Mute>
+                <Mute style={{ marginBottom: 10 }}>Touchez un exemple, écrivez ou parlez : à la voix, commencez toujours par « Credo » (par exemple « Credo, 9addech 3andi flous ? »). Rien ne bouge sans votre confirmation.</Mute>
                 <Suggestions options={examples} onPick={onSend} />
                 {engine && !engine.available && <Mute size={11.5}>Mode simplifié : je comprends des demandes précises sur votre argent, pas une conversation libre.</Mute>}
               </View>
@@ -334,9 +346,26 @@ export default function Assistant() {
         )}
         <Button label="Effacer la conversation" variant="outline" onPress={() => void api.delete("/assistant/history").then(() => { stopSpeaking(); setItems([]); setSettings(false); }).catch((e) => setError(errorText(e)))} />
       </Sheet>
+      <Sheet visible={micSheet === "ask"} title="Autoriser le micro" onClose={() => setMicSheet(null)}>
+        <Mute style={{ marginBottom: 12 }}>CreDo a besoin du micro pour entendre votre demande. Il n’enregistre que lorsque vous appuyez sur le bouton micro, et seulement le temps de votre phrase. Dites « Credo » en premier, puis votre demande. Votre téléphone va vous demander la permission : choisissez « Autoriser ».</Mute>
+        <Button label="Autoriser le micro" icon="mic" onPress={() => void recorder.askPermission().then(async (state) => {
+          if (state === "granted") { setMicSheet(null); await recorder.start(); } else setMicSheet(state === "blocked" ? "blocked" : "ask");
+        }).catch((e) => { setMicSheet(null); setError(errorText(e)); })} style={{ marginBottom: 8 }} />
+        <Button label="Je préfère écrire" variant="outline" onPress={() => setMicSheet(null)} />
+      </Sheet>
+      <Sheet visible={micSheet === "blocked"} title="Le micro est bloqué" onClose={() => setMicSheet(null)}>
+        <Mute style={{ marginBottom: 12 }}>Vous avez refusé l’accès au micro : le téléphone ne pose plus la question. Ouvrez les réglages de CreDo (ou d’Expo Go), activez « Micro », puis revenez ici et appuyez de nouveau sur le micro.</Mute>
+        <Button label="Ouvrir les réglages" icon="gear" onPress={() => { void Linking.openSettings(); setMicSheet(null); }} style={{ marginBottom: 8 }} />
+        <Button label="Je préfère écrire" variant="outline" onPress={() => setMicSheet(null)} />
+      </Sheet>
       <Sheet visible={askVoiceConsent} title="Parler à CreDo" onClose={() => setAskVoiceConsent(false)}>
         <Mute style={{ marginBottom: 12 }}>L’enregistrement est envoyé au serveur CreDo, transcrit puis effacé. Il n’est ni conservé ni utilisé pour entraîner un modèle. Si le serveur est configuré avec un service externe, ce service le reçoit aussi. Vous pouvez retirer cet accord à tout moment.</Mute>
-        <Button label="J’accepte" onPress={() => void api.post("/consents", { purpose: "voice_processing" }).then(() => setAskVoiceConsent(false)).catch((e) => setError(errorText(e)))} style={{ marginBottom: 8 }} />
+        <Button label="J’accepte" onPress={() => void api.post("/consents", { purpose: "voice_processing" }).then(async () => {
+          setAskVoiceConsent(false);
+          // Straight on to the microphone question, so that one tap on the microphone never ends in a silent dead end.
+          const mic = await recorder.permission();
+          if (mic === "granted") await recorder.start(); else setMicSheet(mic);
+        }).catch((e) => setError(errorText(e)))} style={{ marginBottom: 8 }} />
         <Button label="Je préfère écrire" variant="outline" onPress={() => setAskVoiceConsent(false)} />
       </Sheet>
       <Sheet visible={askOnlineConsent} title="L’assistant en ligne" onClose={() => setAskOnlineConsent(false)}>

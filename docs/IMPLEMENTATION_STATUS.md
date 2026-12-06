@@ -27,6 +27,23 @@ The web build is a **test harness**: keys in `localStorage`, no passcode or Face
 | Chat window laggy and impractical | Tiny conversation area under a tall header and tab bar; whole screen redrawn per keystroke; 3D view running in the background; a speech process holding 1.9 GB on the laptop | New layout (settings in one button, avatar shrinks and tab bar hides while typing), input isolated, 3D paused off screen, synthesis memory halved | Not re-tried on the phone |
 | Chatbot not working well | Greetings (« عالسلامة وينك », « Wnk ») not understood; no memory of its own question; empty new account | Greetings and thanks in four languages, tappable examples, one-step follow-up, guidance on an empty account | **Still fixed rules**: free conversation needs a language model |
 
+## 1c. Jury remarks (7 December)
+
+Answers point by point: [JURY_BRIEF.md](JURY_BRIEF.md). Code changes:
+
+| Remark | Change | Checked | Limits |
+|---|---|---|---|
+| Shop QR: price inside, single use | `qr/` : till (`/demo/till`, `POST /till/charges`), first scanner owns a code, 3 minutes to pay, then dead; my own code is replaced once scanned; migration `qr.0002` | `tests/test_qr.py` (12) and the wallet, concurrency, planning, assistant tests updated | Demo till prints its keys (`DEMO_TILL`); not tried with a phone camera |
+| Account questionnaire | 8-step wizard, server-validated answers that drive profile, protection and next steps; migration `accounts.0004` | `tests/test_auth.py`; type check | Not seen on a phone |
+| Avatar: no female default, selfie suggestion | Style chosen first; `POST /avatar/from-selfie`; short hair grown from the skull; fairer skin tint | `tests/test_avatar.py`, `tests/test_face_models.py`; stage rendered in headless Edge for the 3 styles | One body model; glasses not detected; skin follows photo light |
+| Verify vs register face | Face screen rewritten around the two states; shared `FaceFlow` | type check | Not seen on a phone |
+| Parent account taken over | Face requirement switched on at registration of the face; always asked from 200 DT; alert on a failed check | `tests/test_face.py` | Spoofing limits as before |
+| Learning data | `manage.py export_learning_set` (consented, de-identified) | `tests/test_assistant.py` | Still no automatic learning, by design |
+
+| Voice: wake word « Credo » | Spoken commands must start with it (`api/src/voice/wake.ts`); microphone permission asked in the app | 347 service tests; live run on a real backend with the real model, 5 of 5 cases as expected: `scripts/e2e/voice_live_prep.py` then `voice_live_check.mjs` (natural recorded voices, not a person at an iPhone microphone) | Recogniser writes « Crédo », « Crido », « crédit » (all accepted); telling it the wake word makes it invent the word, so it is not told; Gemini free voice quota ≈ 10 a day; Tunisian accent needs an Azure key |
+
+After updating, run `py -3.12 scripts/setup.py` (two migrations) and restart the backend and Expo.
+
 ## 2. Stage 3 brief, item by item
 
 | Brief | Delivered | Missing or limited | Needs a phone |

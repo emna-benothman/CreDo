@@ -1,4 +1,5 @@
 """What the API says about users and sessions."""
+from accounts import questionnaire
 from accounts.models import Session
 from accounts.services import age_of
 
@@ -23,6 +24,8 @@ def me_payload(user, session):
         "family": None if family is None else {"id": family.id, "name": family.name},
         "avatar": appearance_of(user),
         "face_required_for_sensitive": user.face_required_for_sensitive,
+        "onboarding": user.onboarding or None,
+        "next_steps": questionnaire.next_steps(user) if user.onboarding else [],
         "cooldown_until": session.device.cooldown_until,
     }
 

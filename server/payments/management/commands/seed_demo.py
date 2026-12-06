@@ -19,7 +19,6 @@ from ledger.models import LedgerAccount
 from ledger.services import funding_account, post, wallet_of
 from payments.models import Biller, Merchant
 from planning.services import add_bill, create_goal, move_savings, set_allowance, set_budget
-from qr.services import merchant_text
 
 MERCHANTS = [("Librairie El Amal (démo)", "education"), ("Café Jasmin (démo)", "food"),
              ("Papeterie Nour (démo)", "education"), ("Épicerie Carthage (démo)", "groceries")]
@@ -39,8 +38,7 @@ def reference_data():
     for name, category in MERCHANTS:
         if not Merchant.objects.filter(name=name).exists():
             account = LedgerAccount.objects.create(kind=LedgerAccount.MERCHANT, label=name)
-            merchant = Merchant.objects.create(name=name, category=category, account=account)
-            merchant_text(merchant)
+            Merchant.objects.create(name=name, category=category, account=account)
     for code, name, kind, icon, label, regex in BILLERS:
         if not Biller.objects.filter(code=code).exists():
             account = LedgerAccount.objects.create(kind=LedgerAccount.BILLER, label=name)
@@ -108,4 +106,4 @@ class Command(BaseCommand):
         self.stdout.write("\nFictional demo family created. No real money, no real people.\n"
                           f"  Parent login    : 20 000 001\n  Parent password : {password}\n"
                           f"  Teen pairing    : {code}  (valid 10 minutes; a parent can create another)\n"
-                          "  Shop QR codes   : http://localhost:8000/demo/merchants\n")
+                          "  Shop till (price in the QR): http://localhost:8000/demo/till\n")

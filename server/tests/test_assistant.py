@@ -32,11 +32,9 @@ def family(parent, teen):
 
 
 def pay_shop(phone, name_part, amount):
-    from payments.models import Merchant
-    from qr.services import merchant_text
+    from tests.helpers import shop_code
 
-    merchant = Merchant.objects.get(name__startswith=name_part)
-    target = phone.post("/qr/resolve", {"code": merchant_text(merchant)}).json()
+    target = shop_code(phone, amount, name=name_part)
     response = phone.post("/payments", {"qr_id": target["qr_id"], "amount_millimes": amount}, key=new_key())
     assert response.status_code == 201, response.json()
 
@@ -342,3 +340,24 @@ def test_follow_up_can_be_cancelled_and_does_not_leak(family, stranger):
 
 def test_a_new_account_is_told_what_to_do(parent):
     assert "Recharger" in ask(parent, "Quel est mon solde ?")["text"]
+
+
+def test_the_learning_set_is_de_identified_and_respects_consent(parent, tmp_path):
+    import json
+
+    from django.core.management import call_command
+
+    from assistant.models import Feedback
+    from tests.helpers import register
+
+    other = register(login="22 888 777", name="Sami")
+    for phone in (parent, other):
+        phone.post("/consents", {"purpose": "feedback"})
+        assert phone.post("/feedback", {"kind": "answer", "helpful": False, "language": "fr",
+                                                  "said": "Donne 20 dinars à Adam", "expected": "Un transfert"}).status_code in (200, 201)
+    other.delete("/consents/feedback")
+    assert Feedback.objects.filter(user_id=parent.user["id"]).exists()
+    out = tmp_path / "set.jsonl"
+    call_command("export_learning_set", out=str(out))
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1 and set(rows[0]) == {"kind", "language", "helpful", "said", "expected", "tool", "engine"}

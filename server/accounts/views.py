@@ -3,7 +3,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 
-from accounts import services
+from accounts import questionnaire, services
 from accounts.models import Consent, Session, User
 from accounts.permissions import AnySession, FullSession
 from accounts.presenters import me_payload, session_payload
@@ -54,6 +54,7 @@ class RegisterSerializer(ProofSerializer):
     display_name = serializers.CharField(min_length=2, max_length=60)
     birth_year = serializers.IntegerField()
     family_name = serializers.CharField(max_length=60, required=False, allow_blank=True)
+    questionnaire = serializers.DictField(required=False)
 
 
 class LoginSerializer(ProofSerializer):
@@ -108,7 +109,10 @@ def nonce(request):
 @public
 @throttle_classes([AuthThrottle])
 def register(request):
-    session, access, refresh, codes = services.register_parent(request, validated(RegisterSerializer, request.data))
+    data = validated(RegisterSerializer, request.data)
+    if "questionnaire" in data:
+        data["questionnaire"] = questionnaire.clean(data["questionnaire"], GOVERNORATES)
+    session, access, refresh, codes = services.register_parent(request, data)
     return Response({**session_payload(session, access, refresh), "recovery_codes": codes}, status=201)
 
 
@@ -248,7 +252,15 @@ def consent_detail(request, purpose):
     return Response(status=204)
 
 
+@api_view(["PUT"])
+def my_questionnaire(request):
+    """Answer (or change the answers to) the sign-up questions after the account exists."""
+    answers = questionnaire.clean(request.data, GOVERNORATES)
+    questionnaire.apply(request.user, answers)
+    return Response(me_payload(request.user, request.auth))
+
+
 @api_view(["GET"])
 @public
 def reference(request):
-    return Response({"governorates": GOVERNORATES})
+    return Response({"governorates": GOVERNORATES, "questions": questionnaire.QUESTIONS})

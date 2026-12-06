@@ -184,3 +184,44 @@ def test_a_password_holder_cannot_flood_the_parent_with_requests(parent):
     statuses = [intruder.post("/devices/enrollment-requests").status_code for _ in range(5)]
     assert statuses == [201, 201, 201, 429, 429]
     assert len(parent.get("/devices/enrollment-requests").json()["results"]) == 1
+
+
+# --- the sign-up questionnaire ---------------------------------------------------------
+
+ANSWERS = {"goals": ["pocket_money", "bills"], "household": "two_children", "language": "aeb", "region": "Sfax",
+           "protection": "strong", "assistant": "both", "avatar": "selfie"}
+
+
+def test_questionnaire_answers_shape_the_account(catalogue):
+    phone = register(login="22 333 444", questionnaire=ANSWERS)
+    me = phone.get("/me").json()
+    assert me["language"] == "aeb" and me["governorate"] == "Sfax"
+    assert me["onboarding"]["goals"] == ["bills", "pocket_money"] and me["onboarding"]["protection"] == "strong"
+    assert me["next_steps"] == ["recovery_codes", "avatar", "face", "add_child"]
+
+
+def test_the_questions_are_public_and_complete(catalogue):
+    reference = Phone().get("/reference").json()
+    assert [q["id"] for q in reference["questions"]] == list(ANSWERS)
+    assert "Sfax" in reference["governorates"]
+
+
+def test_questionnaire_refuses_unknown_answers(catalogue):
+    for bad in ({**ANSWERS, "protection": "none"}, {**ANSWERS, "region": "Atlantis"}, {**ANSWERS, "goals": []},
+                {**ANSWERS, "goals": ["get_rich"]}, {k: v for k, v in ANSWERS.items() if k != "household"}):
+        phone = Phone()
+        reply = phone.post("/auth/register", {"login": "22 555 666", "password": PASSWORD, "display_name": "Mia",
+                                              "birth_year": 1985, "questionnaire": bad, **phone.proof()})
+        assert reply.status_code == 400, bad
+
+
+def test_the_answers_can_be_changed_later(parent):
+    changed = parent.put("/me/questionnaire", {**ANSWERS, "protection": "standard", "household": "alone"})
+    assert changed.status_code == 200
+    assert changed.json()["next_steps"] == ["recovery_codes", "avatar"]
+    assert parent.get("/me").json()["language"] == "aeb"
+
+
+def test_an_account_without_answers_still_works(parent):
+    me = parent.get("/me").json()
+    assert me["onboarding"] is None and me["next_steps"] == []

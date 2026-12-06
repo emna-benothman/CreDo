@@ -85,7 +85,7 @@ def start_voice(environment, host):
         "VOICE_SERVICE_SECRET": secret,
         # Speech recognition and the free fallback voice are the backend's own (Whisper and Piper on this machine).
         "STT_PRIMARY_URL": local, "STT_PRIMARY_KEY": secret, "STT_PRIMARY_MODEL": "whisper-onnx",
-        "LOCAL_TTS_URL": local, "LOCAL_TTS_KEY": secret, "LOCAL_TTS_MODEL": "piper", "TTS_PROVIDER": "gemini,azure,local",
+        "LOCAL_TTS_URL": local, "LOCAL_TTS_KEY": secret, "LOCAL_TTS_MODEL": "piper", "TTS_PROVIDER": "azure,gemini,local",
     }
     child = {**environment, **settings, **own}
     # What points at this backend is not up to api/.env: its example file carries addresses that do not exist here.

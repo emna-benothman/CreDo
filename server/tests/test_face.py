@@ -164,7 +164,9 @@ def test_removing_the_protection_needs_the_password(parent, camera):
 def test_withdrawing_consent_erases_everything(parent, camera):
     consent(parent)
     run(parent, camera, "enroll")
-    assert parent.delete("/consents/face_processing").status_code == 204
+    # Registering a face switches the protection on, so removing it asks for the password.
+    assert parent.delete("/consents/face_processing").status_code == 403
+    assert parent.delete("/consents/face_processing", {"password": PASSWORD}).status_code == 204
     assert not FaceTemplate.objects.exists() and not LivenessSession.objects.exists()
     assert parent.get("/face").json()["enrolled"] is False
 
@@ -182,3 +184,53 @@ def test_sequences_vary_and_start_and_end_facing_front():
     seen = {tuple(challenges.new_sequence()) for _ in range(60)}
     assert len(seen) > 5
     assert all(s[0] == s[-1] == "center" and len(set(s[1:-1])) == 2 for s in seen)
+
+
+# --- someone else holds the parent's account or unlocked phone --------------------------
+
+def test_registering_a_face_protects_the_account_at_once(parent, camera):
+    consent(parent)
+    assert parent.get("/me").json()["face_required_for_sensitive"] is False
+    assert run(parent, camera, "enroll")["passed"] is True
+    assert parent.get("/me").json()["face_required_for_sensitive"] is True
+    assert parent.get("/face").json()["required_for_sensitive"] is True
+    kinds = [n["kind"] for n in parent.get("/notifications").json()["results"]]
+    assert "security.settings_changed" in kinds
+
+
+def test_an_intruder_with_the_unlocked_phone_is_stopped_by_the_face(parent, camera):
+    consent(parent)
+    run(parent, camera, "enroll")
+    params = {"amount_millimes": 1000}
+    # Right password, right phone, right signature: still no money without the owner's face.
+    assert parent.confirmed("/demo/topups", "topup.demo", params, key=new_key()).json()["error"]["code"] == "face_check_required"
+    assert run(parent, camera, "verify", person=2)["passed"] is False  # the intruder's face
+    again = parent.confirmed("/demo/topups", "topup.demo", params, key=new_key())
+    assert again.json()["error"]["code"] == "face_check_required"
+    kinds = [n["kind"] for n in parent.get("/notifications").json()["results"]]
+    assert kinds.count("security.face_failed") == 1  # the owner is told, once
+    run(parent, camera, "verify", person=2)
+    kinds = [n["kind"] for n in parent.get("/notifications").json()["results"]]
+    assert kinds.count("security.face_failed") == 1
+    assert run(parent, camera, "verify")["passed"] is True  # the owner
+    assert parent.confirmed("/demo/topups", "topup.demo", params, key=new_key()).status_code == 201
+
+
+def test_a_large_amount_always_needs_the_face_once_registered(parent, camera, settings):
+    from accounts.models import User
+
+    consent(parent)
+    run(parent, camera, "enroll")
+    User.objects.filter(pk=parent.user["id"]).update(face_required_for_sensitive=False)  # the owner switched it off
+    settings.FACE_ALWAYS_ABOVE_MILLIMES = 200_000
+    small = parent.confirmed("/demo/topups", "topup.demo", {"amount_millimes": 150_000}, key=new_key())
+    assert small.status_code == 201
+    large = parent.confirmed("/demo/topups", "topup.demo", {"amount_millimes": 250_000}, key=new_key())
+    assert large.json()["error"]["code"] == "face_check_required"
+    run(parent, camera, "verify")
+    assert parent.confirmed("/demo/topups", "topup.demo", {"amount_millimes": 250_000}, key=new_key()).status_code == 201
+
+
+def test_without_a_registered_face_nothing_changes(parent):
+    big = parent.confirmed("/demo/topups", "topup.demo", {"amount_millimes": 250_000}, key=new_key())
+    assert big.status_code == 201

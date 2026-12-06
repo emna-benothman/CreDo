@@ -159,7 +159,7 @@ Face endpoints need the `face_processing` consent.
 |---|---|
 | `/avatar/stage` | 3D stage; receives appearance, animation and the audio to speak |
 | `/avatar/vendor/…` | pinned libraries and model |
-| `/demo/merchants` | printable shop QR codes |
+| `/demo/till` | demonstration shop till: enter a price, get a one-time QR carrying it (`POST /till/charges`, `GET /till/charges/<id>` with header `X-Till-Key`) |
 
 Stage messages (`{v:1, type}`): app → `appearance`, `speak_audio{id, audio_b64}`, `speak{id, words, wtimes, wdurations, durationMs}` (fallback without server audio), `stop`, `state{state: idle|listening|thinking}`, `snapshot`, `expression{blendshapes}`, `pause`, `resume`; stage → `ready`, `loaded{ms}`, `speakStart{id, analysisMs, durationMs, visemes}`, `speakEnd{id, reason}`, `snapshot{image}`, `error{code, id}`.
 

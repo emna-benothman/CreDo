@@ -114,6 +114,18 @@ def send_money(parent, to, amount, key=None):
     return parent.confirmed("/transfers", "transfer.send", params, key=key or new_key())
 
 
+def shop_code(phone, amount, *, index=0, name=None):
+    """What a shop's till does (one price, one code), then what the customer's scan does."""
+    from payments.models import Merchant
+    from qr.services import merchant_charge
+
+    merchant = (Merchant.objects.get(name__startswith=name) if name else Merchant.objects.order_by("name")[index])
+    _, text = merchant_charge(merchant, amount)
+    resolved = phone.post("/qr/resolve", {"code": text})
+    assert resolved.status_code == 200, resolved.json()
+    return resolved.json()
+
+
 def balance(phone):
     rows = phone.get("/accounts").json()["results"]
     return next(r["balance_millimes"] for r in rows if r["own"])

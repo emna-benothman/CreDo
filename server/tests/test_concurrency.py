@@ -7,9 +7,7 @@ from django.db import connections
 
 from ledger.services import discrepancies
 from payments.management.commands.seed_demo import reference_data
-from payments.models import Merchant
-from qr.services import merchant_text
-from tests.helpers import add_teen, balance, new_key, register, send_money, topup
+from tests.helpers import add_teen, balance, new_key, register, send_money, shop_code, topup
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -35,8 +33,7 @@ def household():
     teen = add_teen(parent)
     topup(parent, 100_000)
     assert send_money(parent, teen, 15_000).status_code == 201
-    code = teen.post("/qr/resolve", {"code": merchant_text(Merchant.objects.first())}).json()
-    return parent, teen, code["qr_id"]
+    return parent, teen, lambda amount: shop_code(teen, amount)["qr_id"]
 
 
 def clone(phone):
@@ -50,7 +47,8 @@ def clone(phone):
 
 
 def test_parallel_payments_cannot_overdraw(household):
-    _, teen, qr_id = household
+    _, teen, new_code = household
+    qr_id = new_code(9000)  # one code, one price: four phones race to pay it
     results = together(*[
         (lambda phone: lambda: phone.post("/payments", {"qr_id": qr_id, "amount_millimes": 9000}, key=new_key()))(clone(teen))
         for _ in range(4)])
@@ -61,7 +59,8 @@ def test_parallel_payments_cannot_overdraw(household):
 
 
 def test_parallel_duplicates_move_money_once(household):
-    _, teen, qr_id = household
+    _, teen, new_code = household
+    qr_id = new_code(4000)
     key = new_key()
     results = together(*[
         (lambda phone: lambda: phone.post("/payments", {"qr_id": qr_id, "amount_millimes": 4000}, key=key))(clone(teen))
@@ -72,8 +71,8 @@ def test_parallel_duplicates_move_money_once(household):
 
 
 def test_parallel_approvals_execute_once(household):
-    parent, teen, qr_id = household
-    approval_id = teen.post("/payments", {"qr_id": qr_id, "amount_millimes": 12_000}, key=new_key()).json()["approval_id"]
+    parent, teen, new_code = household
+    approval_id = teen.post("/payments", {"qr_id": new_code(12_000), "amount_millimes": 12_000}, key=new_key()).json()["approval_id"]
     proofs = [parent.stepup("approval.approve", {"approval_id": approval_id}) for _ in range(2)]
     results = together(*[
         (lambda phone, proof: lambda: phone.post(f"/approvals/{approval_id}/approve", {"stepup": proof}, key=new_key()))(

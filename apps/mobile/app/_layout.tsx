@@ -51,6 +51,8 @@ function Navigator() {
           <Stack.Screen name="onboarding/codes" />
           <Stack.Screen name="onboarding/profile" />
           <Stack.Screen name="onboarding/avatar" />
+          <Stack.Screen name="onboarding/face" />
+          <Stack.Screen name="onboarding/child" />
         </Stack.Protected>
         <Stack.Protected guard={ready && onboarding === null}>
           <Stack.Screen name="(tabs)" />
