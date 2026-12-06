@@ -248,7 +248,8 @@ export function withSpokenAmounts<T>(value: T): T {
     out[k] = withSpokenAmounts(v);
     if (!/_?millimes$/i.test(k)) continue;
     const spokenKey = k.replace(/_?millimes$/i, "") + "_a_dire";
-    if (typeof v === "number" && Number.isFinite(v)) out[spokenKey] = millimesToDerja(v);
+    const shownKey = k.replace(/_?millimes$/i, "") + "_affiche"; // ex. « 772,500 DT », pour le texte à l'écran
+    if (typeof v === "number" && Number.isFinite(v)) { out[spokenKey] = millimesToDerja(v); out[shownKey] = formatDT(v); }
     else if (v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "number"))
       out[spokenKey] = Object.fromEntries(Object.entries(v as Record<string, number>).map(([c, x]) => [c, millimesToDerja(x)]));
   }

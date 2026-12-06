@@ -248,6 +248,34 @@ describe("Annonce vocale après confirmation", () => {
     await until(() => sock.of("assistant_text").length === 1);
     await sleep(50);
     expect(sock.of("assistant_text")).toHaveLength(1);
-    expect(sock.of("assistant_text")[0].text).toContain("ثمانين دينار"); // 80 DT restants, écrits par le serveur
+    expect(sock.of("assistant_text")[0].spoken).toContain("ثمانين دينار"); // voix : 80 DT, écrits par le serveur
+    expect(sock.of("assistant_text")[0].text).toContain("80,000 DT"); // écran : arabizi + chiffres
+  });
+});
+
+describe("Choix de la voix par connexion", () => {
+  it("navigateur avec voix tunisienne (ar-TN) : pas d'audio serveur ; sinon voix serveur", async () => {
+    const llm: LlmClient = { async create() { return { content: [{ type: "text", text: "باهي.\n§§\nBehi." }], stop_reason: "end_turn" }; } };
+    let calls = 0;
+    const tts: TtsProvider = { async synthesize() { calls++; return { mime: "audio/wav", data: Buffer.from("RIFF") }; } };
+    const mk = (voice?: string) => {
+      const sock = fakeSocket();
+      attachVoiceSession(sock, { stt: [], tts, orchestrator: new Orchestrator(llm, new MemoryRepo(), { maxVoiceTransferMillimes: 500_000 }),
+        authenticate: () => U, sttMinConfidence: 0.5, maxAudioBytes: 320_000, maxUtterancesPerMin: 20 });
+      sock.msg({ type: "auth", token: "ok", ...(voice ? { voice } : {}) });
+      return sock;
+    };
+    const edge = mk("ar-TN");
+    expect(edge.of("ready")[0]).toEqual({ type: "ready" });
+    edge.msg({ type: "text", text: "slm" });
+    await until(() => edge.of("assistant_text").length === 1);
+    expect(edge.of("assistant_text")[0]).toMatchObject({ text: "Behi.", spoken: "باهي." });
+    expect(calls).toBe(0);
+
+    const chrome = mk();
+    expect(chrome.of("ready")[0]).toEqual({ type: "ready", serverTts: true });
+    chrome.msg({ type: "text", text: "slm" });
+    await until(() => chrome.of("audio").length === 1);
+    expect(calls).toBe(1);
   });
 });

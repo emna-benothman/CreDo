@@ -226,6 +226,31 @@ describe("Montants en lettres (derja) pour la voix", () => {
     expect(numberToDerja(2_015)).toBe("ألفين و خمسطاش");
     const out = withSpokenAmounts({ balance_millimes: 772_500, by_category_millimes: { food: 4_000 }, status: "ok" });
     expect(out).toEqual({ balance_millimes: 772_500, balance_a_dire: "سبعمية و اثنين و سبعين دينار و خمسمية مليم",
-      by_category_millimes: { food: 4_000 }, by_category_a_dire: { food: "أربعة دينار" }, status: "ok" });
+      balance_affiche: "772,500 DT", by_category_millimes: { food: 4_000 }, by_category_a_dire: { food: "أربعة دينار" }, status: "ok" });
+  });
+});
+
+describe("Réponse double : voix (lettres arabes) / écran (arabizi)", () => {
+  it("splitReply sépare, et tolère l'absence de séparateur", async () => {
+    const { splitReply } = await import("../src/ai/orchestrator.js");
+    expect(splitReply("باهي يا خويا.\n§§\nBehi ya khouya.")).toEqual({ spoken: "باهي يا خويا.", display: "Behi ya khouya." });
+    expect(splitReply("باهي.")).toEqual({ spoken: "باهي.", display: "باهي." });
+  });
+
+  it("en streaming, seule la partie voix est prononcée, même si le séparateur arrive coupé en deux", async () => {
+    const chunks = ["عندك عشرين دينار. ", "تبارك الله", "\n§", "§\n3andek 20,000 DT. ", "Tbarkallah !"];
+    const llm = {
+      async create() { throw new Error("non"); },
+      async createStream(_p: any, onDelta: (d: string) => void) {
+        for (const c of chunks) onDelta(c);
+        return { content: [{ type: "text", text: chunks.join("") }], stop_reason: "end_turn" };
+      },
+    };
+    const spoken: string[] = [];
+    const r = await new Orchestrator(llm as any, new MemoryRepo(), { maxVoiceTransferMillimes: 500_000 })
+      .handle("u1", "qaddech 3andi", [], (s) => spoken.push(s));
+    expect(spoken).toEqual(["عندك عشرين دينار.", "تبارك الله"]);
+    expect(r.text).toBe("عندك عشرين دينار. تبارك الله");
+    expect(r.display).toBe("3andek 20,000 DT. Tbarkallah !");
   });
 });

@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT, CHILD_SYSTEM_PROMPT } from "./systemPrompt.js";
 import { toolDefsFor, executeTool, type ToolContext, type UiAction } from "./tools.js";
 import type { Repo } from "../domain/repo.js";
-import { millimesToDerja, withSpokenAmounts } from "../domain/amounts.js";
+import { formatDT, millimesToDerja, withSpokenAmounts } from "../domain/amounts.js";
 
 export type Block =
   | { type: "text"; text: string }
@@ -54,7 +54,27 @@ export function anthropicLlm(apiKey: string, model: string): LlmClient {
 }
 
 export interface OrchestratorOpts { maxVoiceTransferMillimes: number; now?: () => number }
-export interface TurnResult { text: string; uiActions: UiAction[]; interrupted?: boolean }
+/**
+ * text    : réponse à PRONONCER (derja en lettres arabes, lue par la voix) ;
+ * display : la même réponse à AFFICHER (derja en lettres latines / arabizi) ; absente => afficher `text`.
+ */
+export interface TurnResult { text: string; display?: string; uiActions: UiAction[]; interrupted?: boolean }
+
+/** Le modèle écrit « version voix (lettres arabes) », puis REPLY_SEPARATOR, puis « version écran (arabizi) ». */
+export const REPLY_SEPARATOR = "§§";
+
+export function splitReply(raw: string): { spoken: string; display: string } {
+  const i = raw.indexOf(REPLY_SEPARATOR);
+  const clean = (x: string) => x.replace(/§+/g, "").trim();
+  if (i < 0) { const t = clean(raw); return { spoken: t, display: t }; }
+  const spoken = clean(raw.slice(0, i)), display = clean(raw.slice(i + REPLY_SEPARATOR.length));
+  return { spoken: spoken || display, display: display || spoken };
+}
+
+/** Contenu d'historique : on garde les deux versions pour que le modèle conserve le format. */
+export function historyContent(r: { text: string; display?: string }): string {
+  return r.display && r.display !== r.text ? `${r.text}\n${REPLY_SEPARATOR}\n${r.display}` : r.text;
+}
 
 const MAX_STEPS = 5;
 
@@ -69,10 +89,12 @@ export class Orchestrator {
    * Phrase prononcée après une confirmation RÉUSSIE (vérifiée côté serveur, jamais sur la parole du client) :
    * texte fixe, sans LLM, montant écrit de façon déterministe.
    */
-  async confirmationSpeech(userId: string, opId: string): Promise<string | null> {
+  async confirmationSpeech(userId: string, opId: string): Promise<{ text: string; display: string } | null> {
     const op = await this.repo.getPending(userId, opId);
     if (!op || op.status !== "confirmed") return null;
-    return `مبروك، العملية تعدّات! رصيدك توّا ${millimesToDerja(await this.repo.getBalance(userId))}.`;
+    const bal = await this.repo.getBalance(userId);
+    return { text: `مبروك، العملية تعدّات! رصيدك توّا ${millimesToDerja(bal)}.`,
+      display: `Mabrouk, l'opération t3addet ! Rasidek tawa ${formatDT(bal)}.` };
   }
 
   async contactNames(userId: string): Promise<string[]> {
@@ -117,7 +139,7 @@ export class Orchestrator {
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (signal?.aborted) return interrupted();
-      let buf = "";
+      let buf = "", cut = false; // cut : séparateur atteint, la suite (arabizi, pour l'écran) n'est pas prononcée
       const params = { system, tools, messages, ...(signal ? { signal } : {}) };
       let res: Awaited<ReturnType<LlmClient["create"]>>;
       try {
@@ -125,12 +147,24 @@ export class Orchestrator {
           ? await this.llm.createStream(params, (delta) => {
               if (signal?.aborted) return;
               buf += delta;
+              if (cut) return;
+              // Seule la partie AVANT le séparateur est prononcée (un « § » en fin de tampon peut en être le début).
+              const headLen = () => {
+                const i = buf.indexOf(REPLY_SEPARATOR);
+                return i >= 0 ? i : buf.endsWith("§") ? buf.length - 1 : buf.length;
+              };
               // Une phrase complète à la fois (chaque phrase = un appel de synthèse vocale : on n'émiette pas plus).
               for (;;) {
-                const m = /^(.*?[.!?؟\n])(\s+|$)/.exec(buf);
-                if (!m || !m[1]!.trim()) break;
+                const m = /^(.*?[.!?؟\n])(\s+|$)/.exec(buf.slice(0, headLen()));
+                if (!m || !m[1]!.trim() || m[1]!.includes("§")) break;
                 emit(m[1]!.trim());
                 buf = buf.slice(m[0].length);
+              }
+              const sep = buf.indexOf(REPLY_SEPARATOR);
+              if (sep >= 0) {
+                const rest = buf.slice(0, sep).trim();
+                if (rest) emit(rest);
+                cut = true;
               }
             })
           : await this.llm.create(params);
@@ -143,9 +177,11 @@ export class Orchestrator {
       messages.push({ role: "assistant", content: res.content });
       const uses = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
       if (res.stop_reason !== "tool_use" || uses.length === 0) {
-        if (onSentence && buf.trim()) emit(buf.trim());
-        const text = res.content.filter((b) => b.type === "text").map((b: any) => b.text).join(" ").trim();
-        return { text: text || "سامحني، ما فهمتكش. تنجم تعاودهالي؟", uiActions: ctx.uiActions };
+        if (onSentence && !cut && splitReply(buf).spoken) emit(splitReply(buf).spoken);
+        const raw = res.content.filter((b) => b.type === "text").map((b: any) => b.text).join(" ").trim();
+        if (!raw) return { text: "سامحني، ما فهمتكش. تنجم تعاودهالي؟", display: "Sma7ni, ma fhemtekch. Tnajjem t3awedhali ?", uiActions: ctx.uiActions };
+        const { spoken: text, display } = splitReply(raw);
+        return { text, ...(display !== text ? { display } : {}), uiActions: ctx.uiActions };
       }
       const results = [];
       for (const u of uses) {
@@ -155,6 +191,6 @@ export class Orchestrator {
       }
       messages.push({ role: "user", content: results });
     }
-    return { text: "سامحني، ما نجمتش نكمّل الطلب هذا. قولهالي بطريقة أخرى؟", uiActions: ctx.uiActions };
+    return { text: "سامحني، ما نجمتش نكمّل الطلب هذا. قولهالي بطريقة أخرى؟", display: "Sma7ni, ma njemtech nkammel had talab. 9oulhali b tari9a o5ra ?", uiActions: ctx.uiActions };
   }
 }

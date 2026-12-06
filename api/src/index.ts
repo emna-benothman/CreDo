@@ -72,7 +72,7 @@ await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
 
 const ttsOrder = env.TTS_PROVIDER
   ? env.TTS_PROVIDER.split(",").map((x) => x.trim()).filter(Boolean)
-  : ["elevenlabs", "local", "gemini"];
+  : ["elevenlabs", "gemini", "local"];
 const ttsChain: { label: string; p: TtsProvider }[] = [];
 for (const name of ttsOrder.includes("browser") ? [] : ttsOrder) {
   if (name === "elevenlabs" && env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID)

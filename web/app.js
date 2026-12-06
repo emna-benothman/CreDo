@@ -41,6 +41,17 @@ function enqueueAudio(mime, data) {
   playNext();
 }
 // Voix du navigateur : arabe TUNISIEN en priorité (Edge : « Hedi » / « Reem », ar-TN), sinon une autre voix arabe.
+function hasTunisianVoice() {
+  if (!("speechSynthesis" in window)) return Promise.resolve(false);
+  const check = () => speechSynthesis.getVoices().some((v) => v.lang === "ar-TN");
+  if (speechSynthesis.getVoices().length) return Promise.resolve(check());
+  // Chrome/Edge chargent la liste des voix de façon asynchrone.
+  return new Promise((res) => {
+    const done = () => res(check());
+    speechSynthesis.addEventListener("voiceschanged", done, { once: true });
+    setTimeout(done, 1500);
+  });
+}
 function pickVoice(base) {
   const voices = "speechSynthesis" in window ? speechSynthesis.getVoices() : [];
   const score = (v) => (v.lang === "ar-TN" ? 4 : 0) + (/natural|online|neural/i.test(v.name) ? 1 : 0);
@@ -86,7 +97,9 @@ async function login() {
 function connect() {
   return new Promise((resolve, reject) => {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/voice`);
-    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token }));
+    // Si le navigateur a une voix arabe TUNISIENNE (Edge : Hedi / Reem), on le dit au serveur : il nous laisse parler
+    // avec elle (bon accent, immédiat) au lieu d'envoyer son audio.
+    ws.onopen = async () => ws.send(JSON.stringify({ type: "auth", token, ...((await hasTunisianVoice()) ? { voice: "ar-TN" } : {}) }));
     ws.onerror = reject;
     ws.onclose = () => { $("badge").textContent = "hors ligne"; $("badge").classList.remove("on"); };
     const audioTurns = new Set(), ttsFailedTurns = new Set(), fallbackTurns = new Set(), turnTexts = new Map();
@@ -112,7 +125,7 @@ function connect() {
       else if (m.type === "assistant_text") {
         addMsg(m.text, false);
         const t = m.turn;
-        turnTexts.set(t, m.text);
+        turnTexts.set(t, m.spoken || m.text); // on PRONONCE la version en lettres arabes, on AFFICHE l'arabizi
         if (ttsFailedTurns.has(t)) speakFallback(t);
         // Voix serveur : on lui laisse le temps de synthétiser ; la voix du navigateur ne sert que de secours.
         else setTimeout(() => speakFallback(t), serverTts ? 15000 : 350);

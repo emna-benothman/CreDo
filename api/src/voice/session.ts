@@ -1,5 +1,5 @@
 import type { WebSocket, RawData } from "ws";
-import { Orchestrator, type HistoryItem } from "../ai/orchestrator.js";
+import { Orchestrator, historyContent, type HistoryItem } from "../ai/orchestrator.js";
 import { buildVocabularyPrompt, transcribeWithConsensus, type SttProvider } from "../stt/provider.js";
 import type { TtsProvider } from "../tts/provider.js";
 
@@ -82,12 +82,13 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     send({ type: "tts_failed", turn: turn.id });
   }
 
-  async function speakAndReply(turn: Turn, text: string) {
+  /** text : à prononcer (lettres arabes) ; display : à afficher (arabizi), par défaut le même texte. */
+  async function speakAndReply(turn: Turn, text: string, display: string = text) {
     if (closed) return;
-    send({ type: "assistant_text", turn: turn.id, text });
-    if (deps.tts && !closed && !turn.ctrl.signal.aborted) {
+    send({ type: "assistant_text", turn: turn.id, text: display, spoken: text });
+    if (tts && !closed && !turn.ctrl.signal.aborted) {
       try {
-        sendAudio(turn, await deps.tts.synthesize(text, turn.ctrl.signal));
+        sendAudio(turn, await tts.synthesize(text, turn.ctrl.signal));
       } catch (e) { ttsFailed(turn, e); }
     }
   }
@@ -96,9 +97,10 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     if (closed) return;
     send({ type: "transcript", turn: turn.id, text, confidence });
     turn.phase = "respond";
-    if (disagreement) return speakAndReply(turn, "سمعت زوز مبالغ مختلفين، مخّي تلخبط. عاودلي المبلغ بالضبط؟");
+    if (disagreement) return speakAndReply(turn, "سمعت زوز مبالغ مختلفين، مخّي تلخبط. عاودلي المبلغ بالضبط؟",
+      "Sma3t zouz mbalegh mkhtlfin, mo5i tlakhbet ! 3awedli el mablagh bedhabt ?");
     if (confidence !== null && confidence < deps.sttMinConfidence)
-      return speakAndReply(turn, "سامحني، ودني تشوّشت شوية. تنجم تعاود؟");
+      return speakAndReply(turn, "سامحني، ودني تشوّشت شوية. تنجم تعاود؟", "Sma7ni, wedhni tchawwchet chwaya. Tnajjem t3awed ?");
 
     const { signal } = turn.ctrl;
     const opEpoch = await deps.orchestrator.currentOpEpoch(userId!);
@@ -106,15 +108,15 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     let sendChain: Promise<void> = Promise.resolve();
     const r = await deps.orchestrator.handle(userId!, text, history, (sentence) => {
       turn.firstSentenceMs ??= Date.now() - turn.startedAt;
-      if (!deps.tts || closed || signal.aborted) return;
+      if (!tts || closed || signal.aborted) return;
       streamedTtsCount++;
       // Synthèse lancée IMMÉDIATEMENT (en parallèle des phrases suivantes) ; seul l'envoi reste ordonné.
-      const audio = deps.tts.synthesize(sentence, signal).catch((e) => { ttsFailed(turn, e); return null; });
+      const audio = tts.synthesize(sentence, signal).catch((e) => { ttsFailed(turn, e); return null; });
       sendChain = sendChain.then(async () => { const a = await audio; if (a) sendAudio(turn, a); });
     }, signal);
     if (closed) return;
 
-    const assistantContent = r.interrupted ? `${r.text || "…"} [interrompu par l'utilisateur]` : r.text;
+    const assistantContent = r.interrupted ? `${r.text || "…"} [interrompu par l'utilisateur]` : historyContent(r);
     history = [...history, { role: "user" as const, content: text, opEpoch },
       { role: "assistant" as const, content: assistantContent, opEpoch }].slice(-12);
     // Les actions déjà produites (ex. opération EN ATTENTE créée) reflètent l'état réel du backend : on les envoie toujours.
@@ -122,10 +124,10 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     if (r.interrupted) return send({ type: "interrupted", turn: turn.id });
 
     if (streamedTtsCount > 0) {
-      send({ type: "assistant_text", turn: turn.id, text: r.text });
+      send({ type: "assistant_text", turn: turn.id, text: r.display ?? r.text, spoken: r.text });
       await sendChain;
     } else {
-      await speakAndReply(turn, r.text);
+      await speakAndReply(turn, r.text, r.display ?? r.text);
     }
   }
 
@@ -135,7 +137,8 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     const t = await transcribeWithConsensus(deps.stt, toPcm16(buf), SAMPLE_RATE, vocab, contacts);
     turn.sttMs = Date.now() - turn.startedAt;
     if (closed) return;
-    if (!t) { turn.phase = "respond"; return speakAndReply(turn, "ما فهمت حتى شي، كأنك تحكي بالصيني. عاود من فضلك؟"); }
+    if (!t) { turn.phase = "respond"; return speakAndReply(turn, "ما فهمت حتى شي، كأنك تحكي بالصيني. عاود من فضلك؟",
+      "Ma fhemt 7atta chay, ka2annek tahki bel chinwa ! 3awed min fadhlek ?"); }
     await processTranscript(turn, t.text, t.confidence, t.amountDisagreement);
   }
 
@@ -162,7 +165,8 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         } catch (e) {
           if (!turn.ctrl.signal.aborted) {
             console.error("voice error:", (e as Error).message);
-            await speakAndReply(turn, "سامحني، صارت مشكلة تقنية، الماكينة تحب قهوة. عاود بعد شوية.");
+            await speakAndReply(turn, "سامحني، صارت مشكلة تقنية، الماكينة تحب قهوة. عاود بعد شوية.",
+              "Sma7ni, sar mochkla te9nia, el makina t7eb kahwa. 3awed ba3d chwaya.");
           }
         } finally {
           current = null;
@@ -177,6 +181,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
   }
 
   const announced = new Set<string>();
+  let tts: VoiceDeps["tts"] = deps.tts; // voix utilisée pour CETTE connexion (voir l'authentification)
   socket.on("message", (data: RawData, isBinary: boolean) => {
     if (closed) return;
     if (!userId) {
@@ -187,7 +192,10 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         if (!uid) return closeAuth("unauthorized");
         userId = uid;
         clearTimeout(authTimer);
-        send({ type: "ready", ...(deps.partialStt ? { partials: true } : {}), ...(deps.tts ? { serverTts: true } : {}) });
+        // Le navigateur a une voix arabe TUNISIENNE (ex. Edge « Hedi » ar-TN) : elle a le bon accent, on la préfère
+        // à la voix serveur (plus lente, quota). Sinon, voix serveur.
+        tts = m.voice === "ar-TN" ? null : deps.tts;
+        send({ type: "ready", ...(deps.partialStt ? { partials: true } : {}), ...(tts ? { serverTts: true } : {}) });
       } catch { closeAuth("unauthorized"); }
       return;
     }
@@ -236,7 +244,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         task = async (turn) => {
           turn.phase = "respond";
           const t = await deps.orchestrator.confirmationSpeech(userId!, opId);
-          if (t) await speakAndReply(turn, t);
+          if (t) await speakAndReply(turn, t.text, t.display);
         };
         if (pending.length >= MAX_PENDING) return send({ type: "error", code: "busy" });
         pending.push(task);

@@ -229,6 +229,6 @@ describe("Étape 2 — session ENFANT", () => {
 
   it("l'enfant voit SON solde (pas celui du parent)", async () => {
     const { results } = await run(KID, "combien j'ai", [{ name: "get_balance", input: {} }]);
-    expect(results[0]).toEqual({ balance_millimes: 20_000, balance_a_dire: "عشرين دينار" });
+    expect(results[0]).toEqual({ balance_millimes: 20_000, balance_a_dire: "عشرين دينار", balance_affiche: "20,000 DT" });
   });
 });

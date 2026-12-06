@@ -36,7 +36,7 @@ export class GeminiTts implements TtsProvider {
     private apiKey: string,
     models: string | string[] = DEFAULT_GEMINI_TTS_MODELS,
     private voiceName = "Puck",
-    private style = "Lis à voix haute en derja tunisienne, avec un ton chaleureux, complice et drôle, à un rythme naturel :",
+    private style = "Lis ce texte à voix haute avec un VRAI accent tunisien de Tunis (derja, pas arabe classique ni accent oriental), ton chaleureux, complice et drôle, rythme naturel :",
     private fetchImpl: typeof fetch = fetch,
     private now: () => number = Date.now,
   ) {
