@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "credo-voice",
+      "runtimeExecutable": "C:/Program Files/Git/bin/bash.exe",
+      "runtimeArgs": ["-c", "cd api && set -a && . ./.env && set +a && npm start"],
+      "port": 3000
+    },
+    {
+      "name": "stt-derja",
+      "runtimeExecutable": "C:/Program Files/Git/bin/bash.exe",
+      "runtimeArgs": ["-c", "export HF_HOME='D:/credo-ml/cache/hf' HF_HUB_OFFLINE=1 USE_HUB_KERNELS=NO PYTHONIOENCODING=utf-8 PYTHONUTF8=1; M=ml/checkpoints/whisper-derja-turbo; if [ -f $M/best_merged/config.json ]; then exec /d/credo-ml/venv/Scripts/python ml/stt_server.py --model-dir $M/best_merged --tts facebook/mms-tts-ara; else exec /d/credo-ml/venv/Scripts/python ml/stt_server.py --base openai/whisper-large-v3-turbo --adapter $(ls -d $M/checkpoint-* | sort -t- -k2 -n | tail -1) --tts facebook/mms-tts-ara; fi"],
+      "port": 8000
+    }
+  ]
+}

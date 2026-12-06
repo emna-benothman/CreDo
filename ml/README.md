@@ -1,6 +1,6 @@
 # Entraînement : améliorer la précision derja
 
-Ce qui s'entraîne : **uniquement le STT** (Whisper large-v3 + LoRA). Claude, VAD et TTS ne s'entraînent pas.
+Ce qui s'entraîne : **uniquement le STT** (Whisper large-v3 + LoRA). Le LLM (Gemini ou Claude), le VAD et le TTS ne s'entraînent pas.
 
 1. **Collecte** : 20 h minimum (idéal 50-100 h), 50+ locuteurs de régions/âges variés, avec consentement écrit et anonymisation.
    Phrases : toutes les intentions CreDo, montants variés, noms tunisiens, mélange derja/français, bruit réel.

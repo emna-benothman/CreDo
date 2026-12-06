@@ -8,7 +8,8 @@ export type UiAction =
   | { type: "confirmation"; operation: {
       id: string; type: PendingOp["type"]; recipientName: string; amountMillimes: number; feeMillimes: number;
       risk: string; expiresAt: number; details?: OpDetails } }
-  | { type: "qr"; request: { id: string; amountMillimes: number; expiresAt: number; payload: string } };
+  | { type: "qr"; request: { id: string; amountMillimes: number; expiresAt: number; payload: string } }
+  | { type: "cancelled"; count: number }; // l'écran retire la carte de confirmation
 
 export interface ToolContext {
   userId: string;            // vient de la SESSION authentifiée, jamais du modèle
@@ -123,8 +124,11 @@ export async function executeTool(ctx: ToolContext, name: string, rawInput: unkn
       if (kind === "child" && !CHILD_SCREENS.has(input.screen)) return { error: "screen_not_allowed" };
       ctx.uiActions.push({ type: "navigate", screen: input.screen });
       return { status: "navigating" };
-    case "cancel_pending":
-      return { cancelled: await ctx.repo.cancelPending(ctx.userId) };
+    case "cancel_pending": {
+      const cancelled = await ctx.repo.cancelPending(ctx.userId);
+      if (cancelled > 0) ctx.uiActions.push({ type: "cancelled", count: cancelled });
+      return { cancelled };
+    }
     case "prepare_transfer":
       return prepareTransfer(ctx, input.recipient_query, input.amount_millimes);
     case "list_bills":

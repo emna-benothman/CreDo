@@ -25,6 +25,7 @@ const MIN_PARTIAL_BYTES = SAMPLE_RATE * 2 * 0.5; // 0,5 s
 
 interface Turn {
   id: number;
+  ttsFailed?: boolean;
   /** "stt" : transcription en cours (non interruptible) ; "respond" : IA + synthèse vocale (interruptible). */
   phase: "stt" | "respond";
   ctrl: AbortController;
@@ -73,13 +74,21 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     send({ type: "audio", turn: turn.id, mime: a.mime, data: a.data.toString("base64") });
   }
 
+  /** Voix serveur en échec : le client lit tout de suite la réponse avec la voix du navigateur. */
+  function ttsFailed(turn: Turn, e: unknown) {
+    if (closed || turn.ctrl.signal.aborted || turn.ttsFailed) return;
+    turn.ttsFailed = true;
+    console.warn("tts:", (e as Error)?.message ?? e);
+    send({ type: "tts_failed", turn: turn.id });
+  }
+
   async function speakAndReply(turn: Turn, text: string) {
     if (closed) return;
     send({ type: "assistant_text", turn: turn.id, text });
     if (deps.tts && !closed && !turn.ctrl.signal.aborted) {
       try {
         sendAudio(turn, await deps.tts.synthesize(text, turn.ctrl.signal));
-      } catch { /* le client retombe sur la synthèse vocale du navigateur */ }
+      } catch (e) { ttsFailed(turn, e); }
     }
   }
 
@@ -87,9 +96,9 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     if (closed) return;
     send({ type: "transcript", turn: turn.id, text, confidence });
     turn.phase = "respond";
-    if (disagreement) return speakAndReply(turn, "J'ai entendu deux montants différents. Peux-tu répéter le montant ?");
+    if (disagreement) return speakAndReply(turn, "سمعت زوز مبالغ مختلفين، مخّي تلخبط. عاودلي المبلغ بالضبط؟");
     if (confidence !== null && confidence < deps.sttMinConfidence)
-      return speakAndReply(turn, "Je n'ai pas bien compris. Peux-tu répéter ?");
+      return speakAndReply(turn, "سامحني، ودني تشوّشت شوية. تنجم تعاود؟");
 
     const { signal } = turn.ctrl;
     const opEpoch = await deps.orchestrator.currentOpEpoch(userId!);
@@ -100,7 +109,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
       if (!deps.tts || closed || signal.aborted) return;
       streamedTtsCount++;
       // Synthèse lancée IMMÉDIATEMENT (en parallèle des phrases suivantes) ; seul l'envoi reste ordonné.
-      const audio = deps.tts.synthesize(sentence, signal).catch(() => null);
+      const audio = deps.tts.synthesize(sentence, signal).catch((e) => { ttsFailed(turn, e); return null; });
       sendChain = sendChain.then(async () => { const a = await audio; if (a) sendAudio(turn, a); });
     }, signal);
     if (closed) return;
@@ -126,7 +135,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     const t = await transcribeWithConsensus(deps.stt, toPcm16(buf), SAMPLE_RATE, vocab, contacts);
     turn.sttMs = Date.now() - turn.startedAt;
     if (closed) return;
-    if (!t) { turn.phase = "respond"; return speakAndReply(turn, "Je n'ai rien compris, peux-tu répéter ?"); }
+    if (!t) { turn.phase = "respond"; return speakAndReply(turn, "ما فهمت حتى شي، كأنك تحكي بالصيني. عاود من فضلك؟"); }
     await processTranscript(turn, t.text, t.confidence, t.amountDisagreement);
   }
 
@@ -153,7 +162,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         } catch (e) {
           if (!turn.ctrl.signal.aborted) {
             console.error("voice error:", (e as Error).message);
-            await speakAndReply(turn, "Désolé, un problème technique est survenu. Réessaie dans un instant.");
+            await speakAndReply(turn, "سامحني، صارت مشكلة تقنية، الماكينة تحب قهوة. عاود بعد شوية.");
           }
         } finally {
           current = null;
@@ -177,7 +186,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         if (!uid) return closeAuth("unauthorized");
         userId = uid;
         clearTimeout(authTimer);
-        send(deps.partialStt ? { type: "ready", partials: true } : { type: "ready" });
+        send({ type: "ready", ...(deps.partialStt ? { partials: true } : {}), ...(deps.tts ? { serverTts: true } : {}) });
       } catch { closeAuth("unauthorized"); }
       return;
     }

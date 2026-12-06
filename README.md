@@ -1,13 +1,13 @@
 # CreDo Voice : assistant vocal mains libres
 
-Pipeline : **micro → VAD (Silero, navigateur) → WebSocket → STT (+consensus) → Claude + outils → backend → TTS**.
+Pipeline : **micro → VAD (Silero, navigateur) → WebSocket → STT (+consensus) → LLM (Gemini par défaut, ou Claude) + outils → backend → TTS**.
 L'IA ne peut jamais exécuter un paiement : elle *prépare* une opération `pending` ; seule la route
 `POST /operations/:id/confirm` (jeton de session + authentification d'appareil + clé d'idempotence) écrit dans le ledger.
 
 ## Lancer en local (développement)
 ```bash
 cd api && npm install
-cp .env.example .env      # puis renseigner ANTHROPIC_API_KEY, STT_PRIMARY_*, SESSION_SECRET
+cp .env.example .env      # puis renseigner GEMINI_API_KEY, STT_PRIMARY_*, SESSION_SECRET
 set -a && . ./.env && set +a
 npm test
 npm run dev               # http://127.0.0.1:3000  (HTTPS requis hors localhost pour le micro)
@@ -16,13 +16,39 @@ Ouvre la page, touche « Activer CreDo », puis parle. Compte de démo : `u_demo
 Essaie : « Combien il me reste ? », « Envoie 20 dinars à Sarra », « Envoie 20 dinars à Ahmed » (ambigu : 2 Ahmed).
 Le champ texte permet de tester sans micro. PIN de confirmation de dev : `1234`.
 
+## STT derja local (sans clé payante)
+Le modèle Whisper derja fine-tuné (`ml/`) est servi en local par `ml/stt_server.py`, un serveur compatible
+OpenAI `/v1/audio/transcriptions` (bibliothèque standard + transformers, écoute sur 127.0.0.1 : l'audio ne quitte pas la machine).
+```bash
+# modèle final fusionné (fin d'entraînement) :
+python ml/stt_server.py --model-dir ml/checkpoints/whisper-derja-turbo/best_merged
+# ou un checkpoint intermédiaire (adaptateur LoRA) :
+python ml/stt_server.py --base openai/whisper-large-v3-turbo --adapter ml/checkpoints/whisper-derja-turbo/checkpoint-1250
+```
+Dans `api/.env` : `STT_PRIMARY_URL=http://127.0.0.1:8000/v1`, `STT_PRIMARY_MODEL=whisper-derja`, `STT_PRIMARY_KEY` vide
+(ou la valeur de `--api-key` / `STT_SERVER_KEY`). Mesuré sur RTX 4070 Laptop : 0,2 à 0,4 s par commande ; WER dev TunSwitch 31 % (checkpoint 1250).
+Le micro est bloqué dans certains navigateurs intégrés : ouvre http://localhost:3000 dans Chrome / Edge.
+
+## Voix (TTS)
+Ordre par défaut : ElevenLabs (si clé) -> **voix arabe locale** -> Gemini TTS -> voix du navigateur. Forcer un ordre : `TTS_PROVIDER=gemini,local`.
+- **Locale** : `ml/stt_server.py ... --tts facebook/mms-tts-ara` ajoute `POST /v1/audio/speech` au serveur vocal local (`LOCAL_TTS_URL=http://127.0.0.1:8000/v1`).
+  Gratuite, sans limite, ~0,2 s par phrase sur GPU. Arabe standard (pas d'accent tunisien). **Licence CC-BY-NC 4.0 : démo uniquement, pas d'usage commercial.**
+- **Gemini TTS** : même clé que le LLM, voix plus expressive, mais palier gratuit ≈ 10 phrases par modèle et par jour (bascule auto entre modèles).
+- CreDo répond en derja écrite en lettres arabes (noms et sigles compris) pour que ces voix la prononcent.
+
+## Choix du LLM
+- **Gemini par défaut** : `GEMINI_API_KEY` (et `GEMINI_MODEL`, défaut `gemini-2.5-flash`, le plus rapide mesuré : ~0,6 s avec outils). Client REST sans dépendance : `api/src/ai/gemini.ts`.
+- **Claude** : `ANTHROPIC_API_KEY` + `LLM_PROVIDER=anthropic` (ou sans clé Gemini).
+- Le fournisseur ne change aucun garde-fou : l'IA prépare, l'humain confirme ; montants vérifiés ; outils filtrés par rôle côté serveur.
+
 ## Latence et interruption (étape 1)
 - **Barge-in** : si tu parles pendant que CreDo répond, le navigateur coupe le son et envoie `{type:"interrupt", turn}` ;
-  le serveur annule l'appel Claude et la synthèse vocale de ce tour. Aucun outil demandé après l'interruption n'est exécuté.
+  le serveur annule l'appel au LLM et la synthèse vocale de ce tour. Aucun outil demandé après l'interruption n'est exécuté.
   Une transcription en cours n'est jamais interrompue (ta phrase n'est pas perdue).
-- **TTS en parallèle** : chaque phrase est synthétisée dès qu'elle est écrite par Claude ; l'envoi reste dans l'ordre.
+- **TTS en parallèle** : chaque phrase est synthétisée dès qu'elle est écrite par le LLM ; l'envoi reste dans l'ordre.
   Le navigateur joue les phrases à la suite dans une file (elles ne se coupent plus entre elles). `ELEVENLABS_MODEL=eleven_flash_v2_5` pour la latence minimale.
-- **Cache de prompt** sur le prompt système et les outils. Vérifie avec `LLM_LOG_USAGE=1` que `cache_read` > 0 à partir du 2e tour.
+- **Cache de prompt** (Claude) sur le prompt système et les outils : vérifie avec `LLM_LOG_USAGE=1` que `cache_read` > 0 à partir du 2e tour.
+  Avec Gemini, le cache implicite est automatique (`cached` dans le même journal).
 - **Transcription en direct** (optionnelle, `STT_PARTIAL_*`) : affichée pendant que tu parles, jamais utilisée pour décider.
 - **Mesures** : un message `timing` par tour (`sttMs`, `firstSentenceMs`, `firstAudioMs`, `totalMs`), lisible dans `window.__timings`.
   Objectif : `firstAudioMs` P95 < 1 500 ms.
@@ -47,7 +73,8 @@ Toutes les opérations restent **préparées** par l'IA puis **confirmées** par
 - Démarrage réel du serveur : auth WebSocket (mauvais jeton refusé), 401/403 sur `/confirm`.
 
 ## NON testé ici (à valider chez toi)
-- Micro, VAD et rendu dans un vrai navigateur ; vrais appels STT / Claude / ElevenLabs (clés requises).
+- Micro, VAD et rendu dans un vrai navigateur ; ElevenLabs (clé requise).
+- Testé en vrai : Gemini (texte et voix), STT derja local via le WebSocket `/voice` (audio synthétique français).
 - Précision réelle en derja : à mesurer avec tes enregistrements (voir `ml/README.md`).
 
 ## À faire avant toute production (volontairement bloqué : `index.ts` refuse `NODE_ENV=production`)
@@ -59,7 +86,7 @@ Toutes les opérations restent **préparées** par l'IA puis **confirmées** par
 
 ## Structure
 ```
-api/src/ai/        orchestrateur Claude, outils (liste fermée), prompt système
+api/src/ai/        orchestrateur, clients LLM (gemini.ts, Claude), outils (liste fermée), prompt système
 api/src/domain/    montants, risque, Repo (interface) + MemoryRepo (dev/tests)
 api/src/stt|tts/   fournisseurs interchangeables, consensus multi-STT
 api/src/voice/     session WebSocket (auth, limite de débit, file d'attente)

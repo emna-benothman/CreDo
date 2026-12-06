@@ -4,17 +4,22 @@ import { z } from "zod";
 import { buildApp } from "./server.js";
 import { MemoryRepo } from "./domain/memoryRepo.js";
 import { DevPinDeviceAuth } from "./auth/token.js";
-import { Orchestrator, anthropicLlm } from "./ai/orchestrator.js";
+import { Orchestrator } from "./ai/orchestrator.js";
+import { resolveLlm, DEFAULT_GEMINI_MODEL, DEFAULT_ANTHROPIC_MODEL } from "./ai/provider.js";
 import { OpenAICompatibleStt, type SttProvider } from "./stt/provider.js";
-import { ElevenLabsTts } from "./tts/provider.js";
+import { DEFAULT_GEMINI_TTS_MODELS, ElevenLabsTts, FallbackTts, GeminiTts, OpenAICompatibleTts, type TtsProvider } from "./tts/provider.js";
 
 const env = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET: 32 caractères minimum"),
   DEV_CONFIRM_PIN: z.string().min(4, "DEV_CONFIRM_PIN: 4 caractères minimum").default("1234"),
-  ANTHROPIC_API_KEY: z.string().min(1, "ANTHROPIC_API_KEY manquante"),
-  ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
+  // Fournisseur du LLM. Vide = Gemini si GEMINI_API_KEY est présente, sinon Anthropic.
+  LLM_PROVIDER: z.enum(["gemini", "anthropic", ""]).default(""),
+  GEMINI_API_KEY: z.string().default(""),
+  GEMINI_MODEL: z.string().default(DEFAULT_GEMINI_MODEL),
+  ANTHROPIC_API_KEY: z.string().default(""),
+  ANTHROPIC_MODEL: z.string().default(DEFAULT_ANTHROPIC_MODEL),
   STT_PRIMARY_URL: z.string().url(), STT_PRIMARY_KEY: z.string().default(""), STT_PRIMARY_MODEL: z.string().default("whisper-1"),
   STT_SECONDARY_URL: z.string().default(""), STT_SECONDARY_KEY: z.string().default(""), STT_SECONDARY_MODEL: z.string().default(""),
   STT_TERTIARY_URL: z.string().default(""), STT_TERTIARY_KEY: z.string().default(""), STT_TERTIARY_MODEL: z.string().default(""),
@@ -24,9 +29,21 @@ const env = z.object({
   STT_PARTIALS_PER_MIN: z.coerce.number().int().min(1).default(60),
   ELEVENLABS_API_KEY: z.string().default(""), ELEVENLABS_VOICE_ID: z.string().default(""),
   ELEVENLABS_MODEL: z.string().default("eleven_multilingual_v2"),
+  // Voix, dans l'ordre d'essai (liste séparée par des virgules) : local, elevenlabs, gemini ; "browser" = voix du navigateur seule.
+  // Vide : elevenlabs (si clé), puis local (si LOCAL_TTS_URL), puis gemini (si clé) ; le navigateur reste le dernier secours.
+  TTS_PROVIDER: z.string().default("").refine((v) => v.split(",").map((x) => x.trim()).filter(Boolean)
+    .every((x) => ["local", "gemini", "elevenlabs", "browser"].includes(x)), "TTS_PROVIDER : local | gemini | elevenlabs | browser"),
+  LOCAL_TTS_URL: z.string().default(""), LOCAL_TTS_MODEL: z.string().default("facebook/mms-tts-ara"),
+  // Liste séparée par des virgules : essayés dans l'ordre, un modèle à court de quota est sauté.
+  GEMINI_TTS_MODEL: z.string().default(DEFAULT_GEMINI_TTS_MODELS.join(",")),
+  GEMINI_TTS_VOICE: z.string().default("Puck"),
   MAX_VOICE_TRANSFER_MILLIMES: z.coerce.number().int().default(500_000),
   FEEDBACK_LOG_PATH: z.string().default(""),
 }).parse(process.env);
+
+const resolved = resolveLlm(env);
+if (!resolved) throw new Error("Aucune clé LLM : renseignez GEMINI_API_KEY (ou ANTHROPIC_API_KEY) dans api/.env");
+const { llm, provider: llmProvider, model: llmModel } = resolved;
 
 if (env.NODE_ENV === "production")
   throw new Error("Production : branchez PgRepo (PostgreSQL) et un DeviceAuth WebAuthn avant de démarrer. Voir README.");
@@ -53,6 +70,20 @@ repo.devCredit("c_lina", 30_000);
 await repo.chargeChild("c_lina", "Librairie", "école", 6_500);
 await repo.chargeChild("c_yassine", "Snack", "restauration", 4_000);
 
+const ttsOrder = env.TTS_PROVIDER
+  ? env.TTS_PROVIDER.split(",").map((x) => x.trim()).filter(Boolean)
+  : ["elevenlabs", "local", "gemini"];
+const ttsChain: { label: string; p: TtsProvider }[] = [];
+for (const name of ttsOrder.includes("browser") ? [] : ttsOrder) {
+  if (name === "elevenlabs" && env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID)
+    ttsChain.push({ label: "elevenlabs", p: new ElevenLabsTts(env.ELEVENLABS_API_KEY, env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL) });
+  if (name === "local" && env.LOCAL_TTS_URL)
+    ttsChain.push({ label: `local / ${env.LOCAL_TTS_MODEL}`, p: new OpenAICompatibleTts(env.LOCAL_TTS_URL, env.LOCAL_TTS_MODEL) });
+  if (name === "gemini" && env.GEMINI_API_KEY)
+    ttsChain.push({ label: "gemini", p: new GeminiTts(env.GEMINI_API_KEY, env.GEMINI_TTS_MODEL, env.GEMINI_TTS_VOICE) });
+}
+const tts: TtsProvider | null = ttsChain.length === 0 ? null : ttsChain.length === 1 ? ttsChain[0]!.p : new FallbackTts(ttsChain.map((x) => x.p));
+const ttsLabel = ttsChain.length ? ttsChain.map((x) => x.label).join(" -> ") : "navigateur";
 const stt: SttProvider[] = [new OpenAICompatibleStt("primary", env.STT_PRIMARY_URL, env.STT_PRIMARY_KEY, env.STT_PRIMARY_MODEL)];
 if (env.STT_SECONDARY_URL && env.STT_SECONDARY_MODEL)
   stt.push(new OpenAICompatibleStt("secondary", env.STT_SECONDARY_URL, env.STT_SECONDARY_KEY, env.STT_SECONDARY_MODEL));
@@ -66,15 +97,14 @@ const app = await buildApp({
   ...(env.FEEDBACK_LOG_PATH ? { onFeedback: async (e) => { await appendFile(env.FEEDBACK_LOG_PATH, JSON.stringify(e) + "\n", "utf8"); } } : {}),
   voice: {
     stt,
-    tts: env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID
-      ? new ElevenLabsTts(env.ELEVENLABS_API_KEY, env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL) : null,
+    tts,
     partialStt: env.STT_PARTIAL_URL && env.STT_PARTIAL_MODEL
       ? new OpenAICompatibleStt("partial", env.STT_PARTIAL_URL, env.STT_PARTIAL_KEY, env.STT_PARTIAL_MODEL) : null,
     maxPartialsPerMin: env.STT_PARTIALS_PER_MIN,
-    orchestrator: new Orchestrator(anthropicLlm(env.ANTHROPIC_API_KEY, env.ANTHROPIC_MODEL), repo,
+    orchestrator: new Orchestrator(llm, repo,
       { maxVoiceTransferMillimes: env.MAX_VOICE_TRANSFER_MILLIMES }),
     sttMinConfidence: env.STT_MIN_CONFIDENCE, maxAudioBytes: 32_000 * 30, maxUtterancesPerMin: 20,
   },
 });
 await app.listen({ port: env.PORT, host: "127.0.0.1" });
-console.log(`CreDo voice (DEV) : http://127.0.0.1:${env.PORT}`);
+console.log(`CreDo voice (DEV) : http://127.0.0.1:${env.PORT}  (LLM : ${llmProvider} / ${llmModel} ; voix : ${ttsLabel})`);

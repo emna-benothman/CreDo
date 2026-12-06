@@ -7,6 +7,8 @@ let token = null, ws = null, vadInst = null, state = "IDLE", level = 0, active =
 let pendingOp = null, idemKey = null, countdown = null;
 // Tours : le serveur numérote chaque tour. respondingTurn = tour dont la réponse est en cours/à l'écran.
 let respondingTurn = 0, droppedUpTo = 0, partialsEnabled = false;
+let serverTts = false; // le serveur envoie l'audio (Gemini / ElevenLabs)
+const BARGE_IN_MS = 700; let bargeTimer = null;
 const audioQueue = []; let currentAudio = null;
 window.__timings = []; // mesures de latence par tour (voir console)
 
@@ -31,19 +33,36 @@ function playNext() {
   currentAudio = new Audio(src);
   currentAudio.onended = currentAudio.onerror = () => { currentAudio = null; playNext(); };
   setState("SPEAKING");
-  currentAudio.play().catch(() => { currentAudio = null; playNext(); });
+  currentAudio.play().catch((e) => { console.warn("CreDo : lecture audio refusée", e); currentAudio = null; playNext(); });
 }
 function enqueueAudio(mime, data) {
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   audioQueue.push(`data:${mime};base64,${data}`);
   playNext();
 }
+// Voix du navigateur : arabe TUNISIEN en priorité (Edge : « Hedi » / « Reem », ar-TN), sinon une autre voix arabe.
+function pickVoice(base) {
+  const voices = "speechSynthesis" in window ? speechSynthesis.getVoices() : [];
+  const score = (v) => (v.lang === "ar-TN" ? 4 : 0) + (/natural|online|neural/i.test(v.name) ? 1 : 0);
+  return voices.filter((v) => v.lang.toLowerCase().startsWith(base)).sort((a, b) => score(b) - score(a))[0] || null;
+}
+if ("speechSynthesis" in window) speechSynthesis.getVoices(); // charge la liste (asynchrone dans Chrome/Edge)
+const spokenDT = (m) => `${Math.floor(m / 1000)} دينار${m % 1000 ? ` و ${m % 1000} مليم` : ""}`;
+let hinted = false;
+function noVoiceHint() {
+  if (hinted) return; hinted = true;
+  addMsg("🔇 Voix arabe introuvable sur ce PC et voix serveur indisponible (quota Gemini). Ouvre CreDo dans Microsoft Edge : il a des voix tunisiennes gratuites.", false);
+}
 function speak(text) {
   setState("SPEAKING");
   const done = () => { if (state === "SPEAKING" && !isSpeaking()) setState("IDLE"); };
   if ("speechSynthesis" in window) {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = /[\u0600-\u06FF]/.test(text) ? "ar-SA" : "fr-FR";
+    const arabic = /[\u0600-\u06FF]/.test(text);
+    const voice = pickVoice(arabic ? "ar" : "fr");
+    u.lang = voice ? voice.lang : (arabic ? "ar-TN" : "fr-FR");
+    if (voice) u.voice = voice;
+    if (arabic && !voice) noVoiceHint();
     u.onend = done; speechSynthesis.cancel(); speechSynthesis.speak(u);
   } else done();
 }
@@ -70,12 +89,19 @@ function connect() {
     ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token }));
     ws.onerror = reject;
     ws.onclose = () => { $("badge").textContent = "hors ligne"; $("badge").classList.remove("on"); };
-    const audioTurns = new Set();
+    const audioTurns = new Set(), ttsFailedTurns = new Set(), fallbackTurns = new Set(), turnTexts = new Map();
+    // Secours : voix du navigateur, une seule fois par tour, et seulement si aucun audio serveur n'a été joué.
+    const speakFallback = (t) => {
+      if (audioTurns.has(t) || fallbackTurns.has(t) || t <= droppedUpTo || !turnTexts.has(t)) return;
+      fallbackTurns.add(t);
+      speak(turnTexts.get(t));
+    };
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
       const stale = typeof m.turn === "number" && m.turn <= droppedUpTo;
       if (m.type === "ready") {
         partialsEnabled = m.partials === true;
+        serverTts = m.serverTts === true;
         $("badge").textContent = "connecté"; $("badge").classList.add("on"); resolve();
       }
       else if (m.type === "state") { if (m.state === "IDLE" && isSpeaking()) return; setState(m.state); }
@@ -86,8 +112,12 @@ function connect() {
       else if (m.type === "assistant_text") {
         addMsg(m.text, false);
         const t = m.turn;
-        setTimeout(() => { if (!audioTurns.has(t) && t > droppedUpTo) speak(m.text); }, 350);
+        turnTexts.set(t, m.text);
+        if (ttsFailedTurns.has(t)) speakFallback(t);
+        // Voix serveur : on lui laisse le temps de synthétiser ; la voix du navigateur ne sert que de secours.
+        else setTimeout(() => speakFallback(t), serverTts ? 15000 : 350);
       }
+      else if (m.type === "tts_failed") { ttsFailedTurns.add(m.turn); if (turnTexts.has(m.turn)) speakFallback(m.turn); }
       else if (m.type === "audio") { audioTurns.add(m.turn); enqueueAudio(m.mime, m.data); }
       else if (m.type === "timing") { window.__timings.push(m); console.debug("CreDo timing", m); }
       else if (m.type === "error") addMsg(m.code === "rate_limited" ? "Trop de demandes, patiente un instant." : "Erreur : " + m.code, false);
@@ -100,6 +130,7 @@ function handleAction(a) {
   if (a.type === "navigate") addMsg(`→ Écran « ${a.screen} » (navigation à brancher sur votre routeur)`, false);
   if (a.type === "confirmation") showConfirm(a.operation);
   if (a.type === "qr") showQr(a.request);
+  if (a.type === "cancelled") hideConfirm();
 }
 const PERIODS = { daily: "par jour", weekly: "par semaine", monthly: "par mois", per_transaction: "par paiement" };
 function describeOp(op) {
@@ -167,7 +198,10 @@ $("c-ok").onclick = async () => {
       headers: { authorization: "Bearer " + token, "idempotency-key": idemKey, "x-dev-pin": $("c-pin").value } });
     const j = await r.json();
     const v = describeOp(pendingOp);
-    if (r.ok) { hideConfirm(); const t = `${v.done} Nouveau solde : ${fmtDT(j.newBalanceMillimes)}.`; addMsg(t, false); speak(t); }
+    if (r.ok) {
+      hideConfirm(); addMsg(`${v.done} Nouveau solde : ${fmtDT(j.newBalanceMillimes)}.`, false);
+      speak(`مبروك، العملية تعدّات! رصيدك توّا ${spokenDT(j.newBalanceMillimes)}.`);
+    }
     else {
       const why = { device_auth_failed: "Authentification refusée.", insufficient_funds: "Solde insuffisant.", expired: "La demande a expiré.", bill_already_paid: "Cette facture est déjà payée.", bill_amount_changed: "Le montant de la facture a changé." }[j.error] || "Opération refusée (" + j.error + ").";
       addMsg(why, false); if (r.status !== 403) hideConfirm();
@@ -212,14 +246,23 @@ async function startVad() {
       if (partialTimer && frame) speechFrames.push(frame.slice());
     },
     onSpeechStart: () => {
-      bargeIn(); setState("LISTENING"); $("live").textContent = "…";
+      // Pas d'interruption sur un simple bruit ou l'écho de CreDo : il faut ~0,7 s de vraie parole continue.
+      clearTimeout(bargeTimer);
+      bargeTimer = setTimeout(() => { bargeTimer = null; bargeIn(); setState("LISTENING"); }, BARGE_IN_MS);
+      if (!isSpeaking() && state !== "PROCESSING") setState("LISTENING");
+      $("live").textContent = "…";
       if (partialsEnabled) { speechFrames = []; partialTimer = setInterval(sendPartial, 1000); }
     },
     onSpeechEnd: (audio) => {
       stopPartials();
+      // Énoncé trop court pendant que CreDo répond : écho ou bruit, on l'ignore (la réponse continue).
+      if (bargeTimer) {
+        clearTimeout(bargeTimer); bargeTimer = null;
+        if (isSpeaking() || state === "PROCESSING") { $("live").textContent = ""; return; }
+      }
       if (ws && ws.readyState === 1) { setState("PROCESSING"); ws.send(f32ToPcm16(audio).buffer); }
     },
-    onVADMisfire: () => { stopPartials(); $("live").textContent = ""; if (state === "LISTENING") setState("IDLE"); },
+    onVADMisfire: () => { clearTimeout(bargeTimer); bargeTimer = null; stopPartials(); $("live").textContent = ""; if (state === "LISTENING") setState("IDLE"); },
   });
   vadInst.start();
 }

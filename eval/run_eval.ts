@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MemoryRepo } from "../api/src/domain/memoryRepo.js";
-import { Orchestrator, anthropicLlm, type LlmClient, type Block } from "../api/src/ai/orchestrator.js";
+import { Orchestrator, type LlmClient, type Block } from "../api/src/ai/orchestrator.js";
+import { resolveLlm } from "../api/src/ai/provider.js";
 
 export interface EvalCase {
   id: number;
@@ -161,19 +162,19 @@ async function main() {
   const datasetPath = fileURLToPath(new URL("./dataset.json", import.meta.url));
   const cases = JSON.parse(readFileSync(datasetPath, "utf8")) as EvalCase[];
   const useMock = process.argv.includes("--mock");
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const real = useMock ? null : resolveLlm(process.env);
 
-  if (!useMock && !apiKey) {
-    console.log("ANTHROPIC_API_KEY absente : évaluation réelle avec Claude non lancée. Utilisez --mock pour tester la mécanique.");
+  if (!useMock && !real) {
+    console.log("Aucune clé LLM (GEMINI_API_KEY ou ANTHROPIC_API_KEY) : évaluation réelle non lancée. Utilisez --mock pour tester la mécanique.");
     process.exit(0);
   }
 
   const llmFactory = useMock
     ? (c: EvalCase) => scriptedLlmForCase(c)
-    : () => anthropicLlm(apiKey!, process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
+    : () => real!.llm;
 
   const metrics = await evaluateDataset(cases, llmFactory);
-  console.log(JSON.stringify({ mode: useMock ? "mock" : "claude", ...metrics }, null, 2));
+  console.log(JSON.stringify({ mode: useMock ? "mock" : `${real!.provider}:${real!.model}`, ...metrics }, null, 2));
 }
 
 const isEntry = process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === process.argv[1].toLowerCase();

@@ -107,8 +107,10 @@ export class Orchestrator {
           ? await this.llm.createStream(params, (delta) => {
               if (signal?.aborted) return;
               buf += delta;
-              const m = /^(.*?[.!?؟\n])(\s+|$)/.exec(buf);
-              if (m && m[1]!.trim()) {
+              // Une phrase complète à la fois (chaque phrase = un appel de synthèse vocale : on n'émiette pas plus).
+              for (;;) {
+                const m = /^(.*?[.!?؟\n])(\s+|$)/.exec(buf);
+                if (!m || !m[1]!.trim()) break;
                 emit(m[1]!.trim());
                 buf = buf.slice(m[0].length);
               }
@@ -125,7 +127,7 @@ export class Orchestrator {
       if (res.stop_reason !== "tool_use" || uses.length === 0) {
         if (onSentence && buf.trim()) emit(buf.trim());
         const text = res.content.filter((b) => b.type === "text").map((b: any) => b.text).join(" ").trim();
-        return { text: text || "Désolé, je n'ai pas compris. Peux-tu répéter ?", uiActions: ctx.uiActions };
+        return { text: text || "سامحني، ما فهمتكش. تنجم تعاودهالي؟", uiActions: ctx.uiActions };
       }
       const results = [];
       for (const u of uses) {
@@ -134,6 +136,6 @@ export class Orchestrator {
       }
       messages.push({ role: "user", content: results });
     }
-    return { text: "Désolé, je n'arrive pas à terminer cette demande. Peux-tu reformuler ?", uiActions: ctx.uiActions };
+    return { text: "سامحني، ما نجمتش نكمّل الطلب هذا. قولهالي بطريقة أخرى؟", uiActions: ctx.uiActions };
   }
 }

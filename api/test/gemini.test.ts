@@ -1,0 +1,194 @@
+import { describe, it, expect } from "vitest";
+import { geminiLlm, toGeminiContents, toGeminiTools } from "../src/ai/gemini.js";
+import { Orchestrator } from "../src/ai/orchestrator.js";
+import { MemoryRepo } from "../src/domain/memoryRepo.js";
+import { toolDefsFor } from "../src/ai/tools.js";
+
+type Call = { url: string; init: any; body: any };
+
+/** Faux fetch : renvoie les réponses Gemini scriptées et mémorise les requêtes. */
+function fakeFetch(responses: ((body: any) => Response)[], calls: Call[]): typeof fetch {
+  return (async (url: any, init: any) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url: String(url), init, body });
+    const next = responses.shift();
+    if (!next) throw new Error("plus de réponse scriptée");
+    return next(body);
+  }) as typeof fetch;
+}
+const json = (obj: unknown, status = 200) => () => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const sse = (chunks: unknown[]) => () => new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\r\n\r\n`).join(""), { status: 200 });
+
+describe("Gemini : traduction des formats", () => {
+  it("passe les schémas d'outils en JSON Schema complet (types multiples, enum sans type)", () => {
+    const [t] = toGeminiTools(toolDefsFor("adult"))!;
+    const limit = t!.functionDeclarations.find((d) => d.name === "prepare_child_limit")!;
+    expect(JSON.stringify(limit.parametersJsonSchema)).toContain(`["integer","null"]`);
+    expect(t!.functionDeclarations.map((d) => d.name)).toContain("prepare_transfer");
+  });
+
+  it("traduit tool_use / tool_result en functionCall / functionResponse par nom et garde la signature", () => {
+    const sig = { functionCall: { name: "get_balance", args: {} }, thoughtSignature: "SIG123" };
+    const contents = toGeminiContents([
+      { role: "user", content: "Combien il me reste ?" },
+      { role: "assistant", content: [{ type: "tool_use", id: "gm1_0", name: "get_balance", input: {}, _geminiPart: sig }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "gm1_0", content: JSON.stringify({ balance: "12,500 DT" }) }] },
+    ]);
+    expect(contents.map((c) => c.role)).toEqual(["user", "model", "user"]);
+    expect(contents[1]!.parts[0]).toEqual(sig); // signature renvoyée telle quelle
+    expect(contents[2]!.parts[0]).toEqual({ functionResponse: { name: "get_balance", response: { balance: "12,500 DT" } } });
+  });
+
+  it("fusionne deux messages consécutifs du même rôle (exigence Gemini)", () => {
+    const c = toGeminiContents([{ role: "user", content: "a" }, { role: "user", content: "b" }]);
+    expect(c).toEqual([{ role: "user", parts: [{ text: "a" }, { text: "b" }] }]);
+  });
+});
+
+describe("Gemini : client HTTP", () => {
+  it("envoie la clé en en-tête (jamais dans l'URL) et le prompt système", async () => {
+    const calls: Call[] = [];
+    const llm = geminiLlm("CLE-TEST", "gemini-test", fakeFetch([json({ candidates: [{ content: { parts: [{ text: "Salut." }] }, finishReason: "STOP" }] })], calls));
+    const r = await llm.create({ system: "SYS", tools: [], messages: [{ role: "user", content: "bonjour" }] });
+    expect(r).toEqual({ content: [expect.objectContaining({ type: "text", text: "Salut." })], stop_reason: "end_turn" });
+    expect(calls[0]!.url).toContain("/models/gemini-test:generateContent");
+    expect(calls[0]!.url).not.toContain("CLE-TEST");
+    expect(calls[0]!.init.headers["x-goog-api-key"]).toBe("CLE-TEST");
+    expect(calls[0]!.body.systemInstruction).toEqual({ parts: [{ text: "SYS" }] });
+  });
+
+  it("remonte une erreur HTTP lisible sans la clé", async () => {
+    const llm = geminiLlm("CLE-TEST", "m", fakeFetch([json({ error: { message: "API key not valid" } }, 400)], []));
+    await expect(llm.create({ system: "", tools: [], messages: [{ role: "user", content: "x" }] })).rejects.toThrow("Gemini 400 : API key not valid");
+  });
+
+  it("streaming SSE : deltas de texte, raisonnement ignoré, appel de fonction => tool_use", async () => {
+    const llm = geminiLlm("k", "m", fakeFetch([sse([
+      { candidates: [{ content: { parts: [{ text: "je réfléchis", thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: "Je regarde " }] } }] },
+      { candidates: [{ content: { parts: [{ text: "ton solde." }] } }] },
+      { candidates: [{ content: { parts: [{ functionCall: { name: "get_balance", args: {} }, thoughtSignature: "S" }] }, finishReason: "STOP" }] },
+    ])], []));
+    const deltas: string[] = [];
+    const r = await llm.createStream!({ system: "", tools: [], messages: [{ role: "user", content: "x" }] }, (d) => deltas.push(d));
+    expect(deltas.join("")).toBe("Je regarde ton solde.");
+    expect(r.stop_reason).toBe("tool_use");
+    expect(r.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
+  });
+});
+
+describe("Gemini : de bout en bout avec l'orchestrateur", () => {
+  it("appelle l'outil, renvoie le résultat par nom et répond — sans jamais exécuter de virement", async () => {
+    const calls: Call[] = [];
+    const repo = new MemoryRepo();
+    repo.devCredit("u1", 100_000);
+    const llm = geminiLlm("k", "m", fakeFetch([
+      json({ candidates: [{ content: { parts: [{ functionCall: { name: "get_balance", args: {} }, thoughtSignature: "SIG" }] }, finishReason: "STOP" }] }),
+      (body) => {
+        const last = body.contents[body.contents.length - 1];
+        expect(last.parts[0].functionResponse.name).toBe("get_balance");
+        expect(body.contents[body.contents.length - 2].parts[0].thoughtSignature).toBe("SIG");
+        return json({ candidates: [{ content: { parts: [{ text: "Il te reste 100 dinars." }] }, finishReason: "STOP" }] })();
+      },
+    ], calls));
+    const r = await new Orchestrator(llm, repo, { maxVoiceTransferMillimes: 500_000 }).handle("u1", "Combien il me reste ?");
+    expect(r.text).toBe("Il te reste 100 dinars.");
+    expect(calls).toHaveLength(2);
+    expect(await repo.getBalance("u1")).toBe(100_000);
+  });
+});
+
+describe("Choix du fournisseur LLM", () => {
+  it("Gemini par défaut dès que sa clé est présente, même si une clé Anthropic existe", async () => {
+    const { resolveLlm } = await import("../src/ai/provider.js");
+    expect(resolveLlm({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "gemini", model: "gemini-2.5-flash" });
+    expect(resolveLlm({ ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "anthropic" });
+    expect(resolveLlm({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a", LLM_PROVIDER: "anthropic" })).toMatchObject({ provider: "anthropic" });
+    expect(resolveLlm({ GEMINI_API_KEY: "g", GEMINI_MODEL: "gemini-x" })).toMatchObject({ model: "gemini-x" });
+    expect(resolveLlm({})).toBeNull();
+    expect(() => resolveLlm({ LLM_PROVIDER: "gemini" })).toThrow("GEMINI_API_KEY est vide");
+    expect(() => resolveLlm({ LLM_PROVIDER: "openai", GEMINI_API_KEY: "g" })).toThrow("LLM_PROVIDER inconnu");
+  });
+});
+
+describe("Annulation à la voix", () => {
+  it("cancel_pending annule côté serveur ET demande à l'écran de retirer la carte", async () => {
+    const { executeTool } = await import("../src/ai/tools.js");
+    const repo = new MemoryRepo();
+    repo.devCredit("u_demo", 100_000);
+    repo.devAddContact("u_demo", { id: "u_sarra", displayName: "Sarra" });
+    const base = { userId: "u_demo", repo, maxVoiceTransferMillimes: 500_000, now: () => 1_000_000 };
+    const prep = { ...base, transcript: "ab3ath 20 dinar l Sarra", userTranscripts: ["ab3ath 20 dinar l Sarra"], uiActions: [] as any[] };
+    await executeTool(prep, "prepare_transfer", { recipient_query: "Sarra", amount_millimes: 20_000 });
+    expect(prep.uiActions[0]?.type).toBe("confirmation");
+
+    const cancel = { ...base, transcript: "3ayyet", userTranscripts: ["3ayyet"], uiActions: [] as any[] };
+    expect(await executeTool(cancel, "cancel_pending", {})).toEqual({ cancelled: 1 });
+    expect(cancel.uiActions).toEqual([{ type: "cancelled", count: 1 }]);
+
+    const again = { ...base, transcript: "3ayyet", userTranscripts: ["3ayyet"], uiActions: [] as any[] };
+    expect(await executeTool(again, "cancel_pending", {})).toEqual({ cancelled: 0 });
+    expect(again.uiActions).toEqual([]); // rien à retirer
+  });
+});
+
+describe("Voix Gemini (TTS)", () => {
+  it("envoie le texte avec la consigne derja, la clé en en-tête, et convertit le PCM L16 en WAV", async () => {
+    const { GeminiTts } = await import("../src/tts/provider.js");
+    const calls: Call[] = [];
+    const pcm = Buffer.alloc(4800 * 2); // 0,2 s à 24 kHz
+    const tts = new GeminiTts("CLE", "tts-model", "Puck", "STYLE", fakeFetch([
+      json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/L16;codec=pcm;rate=24000", data: pcm.toString("base64") } }] } }] }),
+      json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: Buffer.from("RIFFxxxx").toString("base64") } }] } }] }),
+      json({ error: { message: "quota" } }, 429),
+    ], calls));
+    const a = await tts.synthesize("باهي");
+    expect(a.mime).toBe("audio/wav");
+    expect(a.data.subarray(0, 4).toString()).toBe("RIFF");
+    expect(a.data.readUInt32LE(24)).toBe(24000);
+    expect(a.data.length).toBe(44 + pcm.length);
+    expect(calls[0]!.url).toContain("/models/tts-model:generateContent");
+    expect(calls[0]!.url).not.toContain("CLE");
+    expect(calls[0]!.init.headers["x-goog-api-key"]).toBe("CLE");
+    expect(calls[0]!.body.contents[0].parts[0].text).toBe("STYLE\nباهي");
+    expect(calls[0]!.body.generationConfig.responseModalities).toEqual(["AUDIO"]);
+    expect((await tts.synthesize("x")).data.toString()).toBe("RIFFxxxx"); // WAV transmis tel quel
+    await expect(tts.synthesize("x")).rejects.toThrow("HTTP 429 (quota)");
+  });
+
+  it("quota épuisé (429) : passe au modèle suivant et met le modèle de côté le temps demandé", async () => {
+    const { GeminiTts } = await import("../src/tts/provider.js");
+    let clock = 0;
+    const calls: Call[] = [];
+    const wav = (tag: string) => json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: Buffer.from(tag).toString("base64") } }] } }] });
+    const quota = json({ error: { code: 429, details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "60s" }] } }, 429);
+    const tts = new GeminiTts("k", "m1, m2", "Puck", "S", fakeFetch([quota, wav("A"), wav("B"), wav("C")], calls), () => clock);
+    expect((await tts.synthesize("x")).data.toString()).toBe("A"); // m1 en 429 -> m2
+    expect(calls.map((c) => c.url.split("/models/")[1])).toEqual(["m1:generateContent", "m2:generateContent"]);
+    expect(tts.available()).toEqual(["m2"]);
+    expect((await tts.synthesize("x")).data.toString()).toBe("B"); // m1 n'est plus réessayé
+    expect(calls).toHaveLength(3);
+    clock = 61_000; // délai écoulé : m1 revient
+    expect(tts.available()).toEqual(["m1", "m2"]);
+    expect((await tts.synthesize("x")).data.toString()).toBe("C");
+    expect(calls[3]!.url).toContain("/models/m1:");
+  });
+});
+
+describe("Voix locale et chaîne de secours", () => {
+  it("POST /audio/speech au format OpenAI, puis secours sur la voix suivante si la locale échoue", async () => {
+    const { OpenAICompatibleTts, FallbackTts } = await import("../src/tts/provider.js");
+    const calls: Call[] = [];
+    const wavResp = () => new Response(Buffer.from("RIFFlocal"), { status: 200, headers: { "content-type": "audio/wav" } });
+    const local = new OpenAICompatibleTts("http://127.0.0.1:8000/v1/", "facebook/mms-tts-ara", "default", "", fakeFetch([wavResp, json({}, 503)], calls));
+    const a = await local.synthesize("باهي");
+    expect(a).toEqual({ mime: "audio/wav", data: Buffer.from("RIFFlocal") });
+    expect(calls[0]!.url).toBe("http://127.0.0.1:8000/v1/audio/speech");
+    expect(calls[0]!.body).toMatchObject({ input: "باهي", model: "facebook/mms-tts-ara", response_format: "wav" });
+
+    const backup = { synthesize: async () => ({ mime: "audio/wav", data: Buffer.from("RIFFbackup") }) };
+    const chain = new FallbackTts([local, backup]);
+    expect((await chain.synthesize("x")).data.toString()).toBe("RIFFbackup"); // locale en 503 -> secours
+    await expect(new FallbackTts([{ synthesize: async () => { throw new Error("A"); } }]).synthesize("x")).rejects.toThrow("A");
+  });
+});
