@@ -176,6 +176,7 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
     }
   }
 
+  const announced = new Set<string>();
   socket.on("message", (data: RawData, isBinary: boolean) => {
     if (closed) return;
     if (!userId) {
@@ -223,6 +224,23 @@ export function attachVoiceSession(socket: WebSocket, deps: VoiceDeps) {
         if (buf.length < MIN_PARTIAL_BYTES) return;
         partialStamps.push(now);
         void onPartialAudio(m.seq, buf);
+        return;
+      }
+
+      // Annonce vocale d'une confirmation : le serveur vérifie lui-même que l'opération est bien confirmée.
+      if (m?.type === "announce_confirmed") {
+        if (typeof m.id !== "string" || m.id.length > 100) return send({ type: "error", code: "invalid_message" });
+        const opId = m.id;
+        if (announced.has(opId)) return; // une seule annonce par opération
+        announced.add(opId);
+        task = async (turn) => {
+          turn.phase = "respond";
+          const t = await deps.orchestrator.confirmationSpeech(userId!, opId);
+          if (t) await speakAndReply(turn, t);
+        };
+        if (pending.length >= MAX_PENDING) return send({ type: "error", code: "busy" });
+        pending.push(task);
+        if (!running) void drain();
         return;
       }
 

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM_PROMPT, CHILD_SYSTEM_PROMPT } from "./systemPrompt.js";
 import { toolDefsFor, executeTool, type ToolContext, type UiAction } from "./tools.js";
 import type { Repo } from "../domain/repo.js";
+import { millimesToDerja, withSpokenAmounts } from "../domain/amounts.js";
 
 export type Block =
   | { type: "text"; text: string }
@@ -64,6 +65,16 @@ export class Orchestrator {
     return (await this.repo.getOpEpoch?.(userId)) ?? 0;
   }
 
+  /**
+   * Phrase prononcée après une confirmation RÉUSSIE (vérifiée côté serveur, jamais sur la parole du client) :
+   * texte fixe, sans LLM, montant écrit de façon déterministe.
+   */
+  async confirmationSpeech(userId: string, opId: string): Promise<string | null> {
+    const op = await this.repo.getPending(userId, opId);
+    if (!op || op.status !== "confirmed") return null;
+    return `مبروك، العملية تعدّات! رصيدك توّا ${millimesToDerja(await this.repo.getBalance(userId))}.`;
+  }
+
   async contactNames(userId: string): Promise<string[]> {
     return (await this.repo.listContactNames?.(userId)) ?? [];
   }
@@ -89,7 +100,14 @@ export class Orchestrator {
       now: this.opts.now ?? Date.now, uiActions: [],
     };
     // L'historique ne contient que du texte (jamais de blocs d'outils) : pas d'appariement cassé.
-    const messages: unknown[] = [...history.slice(-10).map(({ role, content }) => ({ role, content })), { role: "user", content: transcript }];
+    // Une opération confirmée/annulée depuis (epoch différent) rend périmés les soldes et montants déjà dits :
+    // on le signale au modèle pour qu'il relise les données avec les outils au lieu de répondre de mémoire.
+    const recent = history.slice(-10);
+    const stale = recent.some((h) => (h.opEpoch ?? 0) !== epoch);
+    const current = stale
+      ? `${transcript}\n\n[Note système : une opération a été confirmée ou annulée depuis les messages précédents. Tout solde, montant ou état cité plus haut est PÉRIMÉ : relis-le avec les outils avant de répondre.]`
+      : transcript;
+    const messages: unknown[] = [...recent.map(({ role, content }) => ({ role, content })), { role: "user", content: current }];
 
     const spoken: string[] = [];
     const interrupted = (): TurnResult => ({
@@ -131,7 +149,8 @@ export class Orchestrator {
       }
       const results = [];
       for (const u of uses) {
-        const out = await executeTool(ctx, u.name, u.input);
+        // Montants déjà écrits en derja (…_a_dire) : le modèle les recopie au lieu de convertir les chiffres lui-même.
+        const out = withSpokenAmounts(await executeTool(ctx, u.name, u.input));
         results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out) });
       }
       messages.push({ role: "user", content: results });

@@ -195,3 +195,62 @@ export function formatDT(millimes: number): string {
   const a = Math.abs(millimes);
   return `${sign}${Math.floor(a / 1000)},${String(a % 1000).padStart(3, "0")} DT`;
 }
+
+// ---------------------------------------------------------------------------
+// Montants en lettres, en derja tunisienne (écriture arabe), pour la voix.
+// Déterministe : le modèle de langage recopie ce texte au lieu de convertir lui-même (il se trompait,
+// ex. « اثنين و تسعين » pour 72). Aucune valeur n'est arrondie.
+const UNITS = ["", "واحد", "اثنين", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمنية", "تسعة", "عشرة",
+  "حداش", "اثناش", "ثلطاش", "أربعطاش", "خمسطاش", "سطاش", "سبعطاش", "ثمنطاش", "تسعطاش"];
+const TENS = ["", "", "عشرين", "ثلاثين", "أربعين", "خمسين", "ستين", "سبعين", "ثمانين", "تسعين"];
+const HUNDREDS = ["", "مية", "ميتين", "ثلاثمية", "أربعمية", "خمسمية", "ستمية", "سبعمية", "ثمنمية", "تسعمية"];
+
+function below1000(n: number): string {
+  const h = Math.floor(n / 100), r = n % 100;
+  const parts: string[] = [];
+  if (h) parts.push(HUNDREDS[h]!);
+  if (r) parts.push(r < 20 ? UNITS[r]! : (r % 10 ? `${UNITS[r % 10]} و ${TENS[Math.floor(r / 10)]}` : TENS[r / 10]!));
+  return parts.join(" و ");
+}
+
+/** Entier positif -> derja (ex. 772 -> « سبعمية و اثنين و سبعين »). */
+export function numberToDerja(n: number): string {
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error("entier positif attendu");
+  if (n === 0) return "صفر";
+  const parts: string[] = [];
+  const millions = Math.floor(n / 1_000_000), thousands = Math.floor((n % 1_000_000) / 1000), rest = n % 1000;
+  if (millions) parts.push(millions === 1 ? "مليون" : millions === 2 ? "زوز ملاين" : `${numberToDerja(millions)} ${millions <= 10 ? "ملاين" : "مليون"}`);
+  if (thousands) parts.push(thousands === 1 ? "ألف" : thousands === 2 ? "ألفين" : `${below1000(thousands)} ${thousands <= 10 ? "آلاف" : "ألف"}`);
+  if (rest) parts.push(below1000(rest));
+  return parts.join(" و ");
+}
+
+/** Millimes -> montant prononçable : 772500 -> « سبعمية و اثنين و سبعين دينار و خمسمية مليم ». */
+export function millimesToDerja(millimes: number): string {
+  const neg = millimes < 0;
+  const a = Math.abs(Math.trunc(millimes));
+  const d = Math.floor(a / 1000), m = a % 1000;
+  const dinars = d === 1 ? "دينار واحد" : d === 2 ? "زوز دينارات" : d ? `${numberToDerja(d)} دينار` : "";
+  const mill = m ? `${numberToDerja(m)} مليم` : "";
+  const txt = [dinars, mill].filter(Boolean).join(" و ") || "صفر دينار";
+  return neg ? `ناقص ${txt}` : txt;
+}
+
+/**
+ * Ajoute à un résultat d'outil, pour chaque champ « …_millimes » numérique, un champ « …_a_dire » avec le
+ * montant déjà écrit en derja (objets de montants compris, ex. by_category_millimes). Ne modifie pas l'entrée.
+ */
+export function withSpokenAmounts<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => withSpokenAmounts(v)) as T;
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = withSpokenAmounts(v);
+    if (!/_?millimes$/i.test(k)) continue;
+    const spokenKey = k.replace(/_?millimes$/i, "") + "_a_dire";
+    if (typeof v === "number" && Number.isFinite(v)) out[spokenKey] = millimesToDerja(v);
+    else if (v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "number"))
+      out[spokenKey] = Object.fromEntries(Object.entries(v as Record<string, number>).map(([c, x]) => [c, millimesToDerja(x)]));
+  }
+  return out as T;
+}

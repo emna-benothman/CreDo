@@ -197,10 +197,12 @@ $("c-ok").onclick = async () => {
     const r = await fetch(`/operations/${pendingOp.id}/confirm`, { method: "POST",
       headers: { authorization: "Bearer " + token, "idempotency-key": idemKey, "x-dev-pin": $("c-pin").value } });
     const j = await r.json();
-    const v = describeOp(pendingOp);
+    const v = describeOp(pendingOp), opId = pendingOp.id;
     if (r.ok) {
       hideConfirm(); addMsg(`${v.done} Nouveau solde : ${fmtDT(j.newBalanceMillimes)}.`, false);
-      speak(`مبروك، العملية تعدّات! رصيدك توّا ${spokenDT(j.newBalanceMillimes)}.`);
+      // Voix serveur (montant exact en derja) ; sinon voix du navigateur.
+      if (serverTts && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "announce_confirmed", id: opId }));
+      else speak(`مبروك، العملية تعدّات! رصيدك توّا ${spokenDT(j.newBalanceMillimes)}.`);
     }
     else {
       const why = { device_auth_failed: "Authentification refusée.", insufficient_funds: "Solde insuffisant.", expired: "La demande a expiré.", bill_already_paid: "Cette facture est déjà payée.", bill_amount_changed: "Le montant de la facture a changé." }[j.error] || "Opération refusée (" + j.error + ").";

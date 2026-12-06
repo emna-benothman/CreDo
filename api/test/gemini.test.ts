@@ -192,3 +192,40 @@ describe("Voix locale et chaîne de secours", () => {
     await expect(new FallbackTts([{ synthesize: async () => { throw new Error("A"); } }]).synthesize("x")).rejects.toThrow("A");
   });
 });
+
+describe("Historique périmé après une opération", () => {
+  it("signale au modèle que les soldes cités plus haut sont périmés quand l'epoch a changé", async () => {
+    const seen: any[] = [];
+    const llm = { create: async (p: any) => { seen.push({ messages: structuredClone(p.messages) }); return { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }; } };
+    const repo = new MemoryRepo();
+    const o = new Orchestrator(llm as any, repo, { maxVoiceTransferMillimes: 500_000 });
+    const old = [{ role: "user" as const, content: "solde ?", opEpoch: 0 }, { role: "assistant" as const, content: "792 dinars", opEpoch: 0 }];
+    await o.handle("u1", "et maintenant ?", old);
+    expect(seen[0].messages.at(-1).content).toBe("et maintenant ?"); // même epoch : rien à signaler
+    (repo as any).bumpOpEpoch("u1");
+    await o.handle("u1", "et maintenant ?", old);
+    expect(seen[1].messages.at(-1).content).toContain("PÉRIMÉ");
+    expect(seen[1].messages.at(-1).content.startsWith("et maintenant ?")).toBe(true);
+  });
+});
+
+describe("Montants en lettres (derja) pour la voix", () => {
+  it("convertit exactement, sans arrondi", async () => {
+    const { millimesToDerja, numberToDerja, withSpokenAmounts } = await import("../src/domain/amounts.js");
+    expect(millimesToDerja(772_500)).toBe("سبعمية و اثنين و سبعين دينار و خمسمية مليم");
+    expect(millimesToDerja(792_500)).toBe("سبعمية و اثنين و تسعين دينار و خمسمية مليم");
+    expect(millimesToDerja(20_000)).toBe("عشرين دينار");
+    expect(millimesToDerja(1_000)).toBe("دينار واحد");
+    expect(millimesToDerja(2_000)).toBe("زوز دينارات");
+    expect(millimesToDerja(87_450)).toBe("سبعة و ثمانين دينار و أربعمية و خمسين مليم");
+    expect(millimesToDerja(15_000)).toBe("خمسطاش دينار");
+    expect(millimesToDerja(500)).toBe("خمسمية مليم");
+    expect(millimesToDerja(0)).toBe("صفر دينار");
+    expect(numberToDerja(1_250_000)).toBe("مليون و ميتين و خمسين ألف");
+    expect(numberToDerja(3_000)).toBe("ثلاثة آلاف");
+    expect(numberToDerja(2_015)).toBe("ألفين و خمسطاش");
+    const out = withSpokenAmounts({ balance_millimes: 772_500, by_category_millimes: { food: 4_000 }, status: "ok" });
+    expect(out).toEqual({ balance_millimes: 772_500, balance_a_dire: "سبعمية و اثنين و سبعين دينار و خمسمية مليم",
+      by_category_millimes: { food: 4_000 }, by_category_a_dire: { food: "أربعة دينار" }, status: "ok" });
+  });
+});

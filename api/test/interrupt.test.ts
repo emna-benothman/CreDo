@@ -223,3 +223,31 @@ describe("Étape 1 — transcription en direct (partielles)", () => {
     expect(sock.of("partial_transcript")).toEqual([]);
   });
 });
+
+describe("Annonce vocale après confirmation", () => {
+  it("ne parle que pour une opération VRAIMENT confirmée côté serveur, une seule fois, montant exact", async () => {
+    const repo = new MemoryRepo();
+    repo.devCredit(U, 100_000);
+    repo.devAddContact(U, { id: "u_s", displayName: "Sarra" });
+    const llm: LlmClient = { async create() { return { content: [{ type: "text", text: "x" }], stop_reason: "end_turn" }; } };
+    const sock = session(llm, {}, repo);
+    await until(() => sock.of("ready").length === 1);
+    const now = Date.now();
+    const op = await repo.createPending({ userId: U, type: "TRANSFER", recipientId: "u_s", recipientName: "Sarra",
+      amountMillimes: 20_000, feeMillimes: 0, risk: "low", createdAt: now, expiresAt: now + 60_000 });
+
+    sock.msg({ type: "announce_confirmed", id: op.id }); // encore EN ATTENTE : silence
+    await until(() => sock.of("state").filter((m: any) => m.state === "IDLE").length === 1);
+    expect(sock.of("assistant_text")).toHaveLength(0);
+
+    const other = await repo.createPending({ userId: U, type: "TRANSFER", recipientId: "u_s", recipientName: "Sarra",
+      amountMillimes: 20_000, feeMillimes: 0, risk: "low", createdAt: now, expiresAt: now + 60_000 });
+    expect(await repo.confirmPending(U, other.id, "key-announce-01")).toMatchObject({ ok: true });
+    sock.msg({ type: "announce_confirmed", id: other.id });
+    sock.msg({ type: "announce_confirmed", id: other.id }); // doublon ignoré
+    await until(() => sock.of("assistant_text").length === 1);
+    await sleep(50);
+    expect(sock.of("assistant_text")).toHaveLength(1);
+    expect(sock.of("assistant_text")[0].text).toContain("ثمانين دينار"); // 80 DT restants, écrits par le serveur
+  });
+});
