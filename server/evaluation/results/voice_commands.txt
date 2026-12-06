@@ -1,0 +1,64 @@
+SYNTHETIC speech (Piper voices; Derja read by a Standard Arabic voice). Real voices will do worse. Not a measure of reliability for users.
+--- clean · bands {'high': 56, 'review': 2}
+all  WER  24.8 %  CER   8.7 %  task 38/58 = 66 % (95 %: 53-76 %)  amounts safe 11/15 = 73 % (95 %: 48-89 %)  wrong amount reaching a card 2
+fr   WER  19.4 %  CER   8.4 %  task 12/20 = 60 % (95 %: 39-78 %)  amounts safe 4/5 = 80 % (95 %: 38-96 %)  wrong amount reaching a card 0
+en   WER   5.9 %  CER   3.7 %  task 13/14 = 93 % (95 %: 69-99 %)  amounts safe 2/3 = 67 % (95 %: 21-94 %)  wrong amount reaching a card 1
+ar   WER  31.5 %  CER  10.3 %  task 7/12 = 58 % (95 %: 32-81 %)  amounts safe 1/3 = 33 % (95 %: 6-79 %)  wrong amount reaching a card 1
+aeb  WER  62.3 %  CER  15.1 %  task 6/12 = 50 % (95 %: 25-75 %)  amounts safe 4/4 = 100 % (95 %: 51-100 %)  wrong amount reaching a card 0
+  failures:
+    [fr] said: Montre-moi le solde d'Adam | heard: Montre-moi le soldat d'Adam. | cannot_help 
+    [fr] said: Retrouve le paiement à la papeterie | heard: Retrouve le paiement à la pappetrie. | cannot_help 
+    [fr] said: Fais un virement de 25 dinars à Adam | heard: Fait environ de 25 dynars à Haddan. | cannot_help right
+    [fr] said: Passe quinze dinars à mon fils | heard: PAS 15 d'innards à mon fils. | cannot_help right
+    [fr] said: Transfère 7 dinars 500 vers Adam | heard: Transfer 7 dinars 500 verradans. | prepare_transfer right
+    [fr] said: Fixe le plafond journalier d'Adam à 30 dinars | heard: Fixe le plafond, journalier d'Adentat 30 d'Inard. | update_spending_limits 
+    [fr] said: Tu peux demander 8 dinars à ma mère ? | heard: Tu peux demander Wydinar à ma mère ? | request_money asked_needlessly
+    [fr] said: Quelles demandes attendent ma réponse ? | heard: Quelle demande attend ma réponse ? | cannot_help 
+    [en] said: Give Adam 2 dinars and a half | heard: give Adam two dinners and a half. | prepare_transfer wrong_shown
+    [ar] said: كم أنفق آدم هذا الأسبوع؟ | heard: كم أمفق آدم هذا الأسوعة؟ | cannot_help 
+    [ar] said: أرني آخر العمليات | heard: أرني آخر العملية | cannot_help 
+    [ar] said: حول عشرين دينارا إلى آدم | heard: حول عشين دينارا إلى آدم | prepare_transfer asked_needlessly
+    [ar] said: أرسل خمسة دنانير ونصف إلى ابني | heard: أرسل 5 الضنانيرة ونصفع إلى بني | prepare_transfer wrong_shown
+    [ar] said: هل لدي فواتير قادمة؟ | heard: هلدي فوتي قادمة؟ | cannot_help 
+    [aeb] said: قداه مازال عندي في الكونت؟ | heard: قدام مازالا اندي في الكند | cannot_help 
+    [aeb] said: آدم قداش صرف الجمعة اللي فاتت؟ | heard: ادم قداش يصرف الجمعة تليا فاته | calculate_spending 
+    [aeb] said: ابعثلو لولدي خمسطاش دينار | heard: بعثلو لي و لدي خمسطاش دينار | cannot_help right
+    [aeb] said: اطلب من ماما عشرة دنانير | heard: يطلب من ماما عشرة دانانير | cannot_help right
+    [aeb] said: كيفاش نجم نوفر فلوس؟ | heard: كيفاش و نجموا نوفل فلوس | cannot_help 
+    [aeb] said: سكر المصروف متاع آدم | heard: سكر المصوف و متاع آدم | cannot_help 
+--- white noise, 10 dB · bands {'high': 50, 'review': 8}
+all  WER  33.2 %  CER  13.4 %  task 29/58 = 50 % (95 %: 38-62 %)  amounts safe 10/15 = 67 % (95 %: 42-85 %)  wrong amount reaching a card 2
+fr   WER  28.8 %  CER  12.3 %  task 9/20 = 45 % (95 %: 26-66 %)  amounts safe 3/5 = 60 % (95 %: 23-88 %)  wrong amount reaching a card 0
+en   WER   7.1 %  CER   4.2 %  task 13/14 = 93 % (95 %: 69-99 %)  amounts safe 2/3 = 67 % (95 %: 21-94 %)  wrong amount reaching a card 1
+ar   WER  37.0 %  CER  15.6 %  task 4/12 = 33 % (95 %: 14-61 %)  amounts safe 1/3 = 33 % (95 %: 6-79 %)  wrong amount reaching a card 1
+aeb  WER  83.0 %  CER  27.2 %  task 3/12 = 25 % (95 %: 9-53 %)  amounts safe 4/4 = 100 % (95 %: 51-100 %)  wrong amount reaching a card 0
+  failures:
+    [fr] said: Il me reste combien sur mon compte ? | heard: Il me reste condiens sur mon compte. | cannot_help 
+    [fr] said: Montre-moi le solde d'Adam | heard: Montre-moi le sol d'Adam. | cannot_help 
+    [fr] said: Quel est le total de mes dépenses d'hier ? | heard: Quel est le total de mes dépenses bières ? | calculate_spending 
+    [fr] said: Affiche mon historique | heard: affiches mon histoire. | cannot_help 
+    [fr] said: Retrouve le paiement à la papeterie | heard: Retrouve le paiement à la pâpetrie. | cannot_help 
+    [fr] said: Fais un virement de 25 dinars à Adam | heard: fait environ de 25 dynars à Adan. | cannot_help right
+    [fr] said: Passe quinze dinars à mon fils | heard: Pas ce qu'il y a en ce dîner à mon fils. | cannot_help asked_needlessly
+    [fr] said: Transfère 7 dinars 500 vers Adam | heard: Transpère 7 dinars 500 verra dentes. | cannot_help right
+    [fr] said: Fixe le plafond journalier d'Adam à 30 dinars | heard: Fixe le plafond, journalier d'Adentat 30 dinars. | update_spending_limits 
+    [fr] said: Tu peux demander 8 dinars à ma mère ? | heard: Tu peux demander du dinar à ma mère ? | request_money asked_needlessly
+    [fr] said: Quelles demandes attendent ma réponse ? | heard: qu'elle demande à attendre ma réponse ? | cannot_help 
+    [en] said: Give Adam 2 dinars and a half | heard: Give Adam two dinners and a half. | prepare_transfer wrong_shown
+    [ar] said: ما هو رصيدي الحالي؟ | heard: ما هو رصيح الحالي | cannot_help 
+    [ar] said: كم أنفق آدم هذا الأسبوع؟ | heard: كم أنفق آدم هذا الأسوع؟ | calculate_spending 
+    [ar] said: كم صرفت على الطعام هذا الشهر؟ | heard: كم صرفت على طعام هذا الشهر؟ | calculate_spending 
+    [ar] said: أرني آخر العمليات | heard: أرني آخر العملية | cannot_help 
+    [ar] said: حول عشرين دينارا إلى آدم | heard: حول عشين ديناراً إلى آدم | prepare_transfer asked_needlessly
+    [ar] said: أرسل خمسة دنانير ونصف إلى ابني | heard: أرسل خمسة ثانانيرة ونسق إلى بني | prepare_transfer wrong_shown
+    [ar] said: أرسل مائة وخمسين إلى آدم | heard: أفسلا 150 إلى آدم | cannot_help asked
+    [ar] said: هل لدي فواتير قادمة؟ | heard: هلدي فوكي وقادمة | cannot_help 
+    [aeb] said: قداه مازال عندي في الكونت؟ | heard: قدامهم مازالا اندي في الكل | cannot_help 
+    [aeb] said: آدم قداش صرف الجمعة اللي فاتت؟ | heard: ادم قداش يصرف الجمعة في الليئة فاته | calculate_spending 
+    [aeb] said: قداش صرفت على القهوة هالشهر؟ | heard: باش تبدا شوف صرفك على القهوة هاش ها | calculate_spending 
+    [aeb] said: ابعثلو لولدي خمسطاش دينار | heard: بعدت له في ورده خمسطاش دينا | cannot_help right
+    [aeb] said: حول لآدم ثلاثين دينار | heard: حولا لأهدى لثلاثين دينار | prepare_transfer right
+    [aeb] said: شنوة الفواتير اللي لازم نخلصهم؟ | heard: شنوات البواتير إلي لا زمن خذيسواهم | cannot_help 
+    [aeb] said: اطلب من ماما عشرة دنانير | heard: الطلب من مامة عشرة دنانية | cannot_help right
+    [aeb] said: كيفاش نجم نوفر فلوس؟ | heard: كيفاش و نجموا نوفل فلوس | cannot_help 
+    [aeb] said: سكر المصروف متاع آدم | heard: تكرى المصروف و متاع ادم | get_spending_rules 

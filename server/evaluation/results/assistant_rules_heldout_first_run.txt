@@ -1,0 +1,20 @@
+engine: rules · set: commands_heldout.jsonl
+all  tool 49/61 = 80 % (95 %: 69-88 %) · tool+arguments 49/61 = 80 % (95 %: 69-88 %) · amounts 16/17 = 94 % (95 %: 73-99 %) · silently wrong amounts 1
+fr   tool 13/20 = 65 % (95 %: 43-82 %) · tool+arguments 13/20 = 65 % (95 %: 43-82 %) · amounts 5/5 = 100 % (95 %: 57-100 %) · silently wrong amounts 0
+en   tool 13/14 = 93 % (95 %: 69-99 %) · tool+arguments 13/14 = 93 % (95 %: 69-99 %) · amounts 3/3 = 100 % (95 %: 44-100 %) · silently wrong amounts 0
+ar   tool 12/12 = 100 % (95 %: 76-100 %) · tool+arguments 12/12 = 100 % (95 %: 76-100 %) · amounts 3/3 = 100 % (95 %: 44-100 %) · silently wrong amounts 0
+aeb  tool 11/15 = 73 % (95 %: 48-89 %) · tool+arguments 11/15 = 73 % (95 %: 48-89 %) · amounts 5/6 = 83 % (95 %: 44-97 %) · silently wrong amounts 1
+errors:
+  [fr] Il me reste combien sur mon compte ? -> cannot_help {'reason': 'unclear'} amount=None
+  [fr] Adam a claqué combien la semaine passée ? -> cannot_help {'reason': 'unclear'} amount=None
+  [fr] Retrouve le paiement à la papeterie -> cannot_help {'reason': 'unclear'} amount=None
+  [fr] Fais un virement de 25 dinars à Adam -> cannot_help {'reason': 'unclear'} amount=right
+  [fr] Passe quinze dinars à mon fils -> cannot_help {'reason': 'unclear'} amount=right
+  [fr] Quelles demandes attendent ma réponse ? -> cannot_help {'reason': 'unclear'} amount=None
+  [fr] Comment je peux mettre de l'argent de côté ? -> cannot_help {'reason': 'unclear'} amount=None
+  [en] What am I allowed to spend today? -> calculate_spending {'subject': None, 'period': 'today', 'category': None} amount=None
+  [aeb] قداه مازال عندي في الكونت؟ -> cannot_help {'reason': 'unclear'} amount=None
+  [aeb] ابعث لآدم خمسة لاف -> prepare_transfer {'recipient': 'Adam', 'phone': None} amount=silent_wrong
+  [aeb] 9adech sraf Adam jem3a hedhi? -> cannot_help {'reason': 'unclear'} amount=None
+  [aeb] كيفاش نجم نوفر فلوس؟ -> cannot_help {'reason': 'unclear'} amount=None
+  [aeb] سكر المصروف متاع آدم -> get_spending_rules {'subject': 'Adam'} amount=None

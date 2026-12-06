@@ -1,0 +1,27 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# local evaluation recordings must never be committed
+server/evaluation/recordings/
+
+# downloaded models and third-party assets (fetched by setup commands)
+server/face/models/
+server/avatar/vendor/
+server/tests/_assets/
+
+# node / expo
+node_modules/
+.expo/
+dist/
+web-build/
+apps/mobile/ios/
+apps/mobile/android/
+*.log

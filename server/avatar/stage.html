@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>CreDo avatar</title>
+<link rel="icon" href="data:,">
+<style>
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:system-ui,sans-serif}
+  #stage{position:fixed;inset:0;background:radial-gradient(circle at 50% 30%,#1C4B78,#0B2A4A 70%)}
+  #note{position:fixed;left:0;right:0;bottom:8px;text-align:center;color:#F2F6FA;font-size:12px;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"/avatar/vendor/three/build/three.module.js",
+  "three/addons/":"/avatar/vendor/three/examples/jsm/",
+  "three/examples/jsm/":"/avatar/vendor/three/examples/jsm/",
+  "talkinghead":"/avatar/vendor/talkinghead/modules/talkinghead.mjs",
+  "lipsync":"/avatar/vendor/talking-avatar/dist/lipsync.js"
+}}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="note">Chargement de l’avatar…</div>
+<script type="module">
+const catalog = /*CATALOG*/null;
+const note = document.getElementById("note");
+const send = (message) => {
+  const text = JSON.stringify({ v: 1, ...message });
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
+  else if (window.parent !== window) window.parent.postMessage(text, "*");
+};
+// What happens on a phone cannot be seen from the computer: the page tells the server.
+// Only technical facts about the 3D view, never anything about the user.
+const report = (event, detail = "") => {
+  try {
+    fetch("/api/v1/avatar/diagnostics", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
+      body: JSON.stringify({ event, detail: String(detail).slice(0, 400) }) }).catch(() => {});
+  } catch { /* diagnostics must never break the avatar */ }
+};
+const describe = (error) => String(error && error.message || error).slice(0, 200);
+const fail = (code, error) => {
+  note.textContent = "Avatar 3D indisponible : " + code + " · " + describe(error);
+  report("failed:" + code, describe(error));
+  send({ type: "error", code, detail: describe(error) });
+};
+window.addEventListener("error", (event) => report("script_error", event.message + " @ " + (event.filename || "") + ":" + event.lineno));
+window.addEventListener("unhandledrejection", (event) => report("unhandled", describe(event.reason)));
+const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+let head = null, THREE = null, appearance = { ...catalog.default }, glasses = null, queue = [], ready = false;
+
+const colour = (group, id) => (catalog[group].find((x) => x.id === id) || catalog[group][0]).color;
+// Material name fragments in the MPFB model.
+const PARTS = [["skin", "Human.body"], ["hair", "ponytail"], ["hair", "eyebrow"], ["eyes", "high-poly"], ["outfit", "casualsuit"]];
+
+function paint() {
+  head.armature.traverse((object) => {
+    const materials = object.material ? [].concat(object.material) : [];
+    for (const material of materials) {
+      const part = PARTS.find(([, fragment]) => material.name.includes(fragment));
+      if (part && material.color) {
+        // Multiply the model's own colour, so that a "natural" tint changes nothing.
+        material.userData.original ||= material.color.clone();
+        material.color.copy(material.userData.original).multiply(new THREE.Color(colour(part[0], appearance[part[0]])));
+      }
+    }
+  });
+  wearGlasses(appearance.glasses);
+}
+
+// Simple glasses made here, attached to the head bone and placed between the eyes.
+function wearGlasses(style) {
+  if (glasses) { glasses.removeFromParent(); glasses = null; }
+  if (style === "none") return;
+  const bone = head.armature.getObjectByName("Head");
+  const left = head.armature.getObjectByName("LeftEye"), right = head.armature.getObjectByName("RightEye");
+  if (!bone || !left || !right) return;
+  head.armature.updateMatrixWorld(true);
+  const a = bone.worldToLocal(left.getWorldPosition(new THREE.Vector3()));
+  const b = bone.worldToLocal(right.getWorldPosition(new THREE.Vector3()));
+  const middle = a.clone().add(b).multiplyScalar(0.5);
+  const half = a.distanceTo(b) / 2;
+  const material = new THREE.MeshStandardMaterial({ color: "#17202B", metalness: 0.4, roughness: 0.4 });
+  glasses = new THREE.Group();
+  const segments = style === "round" ? 40 : 4;
+  for (const side of [-1, 1]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(half * 0.56, half * 0.055, 8, segments), material);
+    if (style === "square") { rim.rotation.z = Math.PI / 4; rim.scale.set(1.1, 1.1, 1); }
+    rim.position.x = side * half;
+    glasses.add(rim);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(half * 0.92, half * 0.065, half * 0.065), material);
+  bridge.position.y = half * 0.15;
+  glasses.add(bridge);
+  glasses.position.set(middle.x, middle.y, middle.z + half * 1.15);
+  bone.add(glasses);
+}
+
+// --- states --------------------------------------------------------------------
+// Face expressions for what the assistant is doing. Blinking and idle motion come from the library.
+const STATES = {
+  idle: {},
+  listening: { browInnerUp: 0.28, eyeWideLeft: 0.15, eyeWideRight: 0.15, mouthSmileLeft: 0.12, mouthSmileRight: 0.12 },
+  thinking: { eyesLookUp: 0.55, eyeLookOutRight: 0.3, eyeLookInLeft: 0.3, browDownLeft: 0.18, mouthPucker: 0.12 },
+  speaking: { mouthSmileLeft: 0.1, mouthSmileRight: 0.1 },
+};
+const STATE_KEYS = [...new Set(Object.values(STATES).flatMap(Object.keys))];
+let state = "idle";
+function show(next) {
+  state = next in STATES ? next : "idle";
+  for (const key of STATE_KEYS) head.setFixedValue(key, STATES[state][key] ?? null);
+  if (state === "listening" || state === "speaking") head.lookAtCamera(1500);
+}
+
+// --- speech driven by the audio itself ------------------------------------------
+const VISEMES = ["sil", "aa", "E", "I", "O", "U", "PP", "SS", "TH", "DD", "FF", "kk", "nn", "RR", "CH"];
+let lipsync = null, current = null, generation = 0;
+
+async function lipsyncModel() {
+  lipsync ||= (async () => {
+    const code = await import("lipsync");
+    const response = await fetch("/avatar/vendor/talking-avatar/dist/viseme-model.bin");
+    if (!response.ok) throw new Error("viseme model " + response.status);
+    return { ...code, model: code.parseVisemeModel(await response.arrayBuffer()) };
+  })().catch((error) => { lipsync = null; throw error; });
+  return lipsync;
+}
+
+// Run the audio-to-viseme model over the whole clip before playing it.
+async function analyse(buffer) {
+  const { VisemeDetector, buildSegments, model } = await lipsyncModel();
+  const events = [];
+  const detector = new VisemeDetector(model, buffer.sampleRate, 0, (event) => events.push(event));
+  const samples = buffer.getChannelData(0);
+  const chunk = buffer.sampleRate;
+  for (let at = 0; at < samples.length; at += chunk) {
+    detector.push(samples.subarray(at, at + chunk));
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+  detector.flush();
+  return { events, segments: buildSegments(events) };
+}
+
+function setMouth(weights) {
+  for (const name of VISEMES) {
+    const target = head.mtAvatar["viseme_" + name];
+    if (!target) continue;
+    const value = weights ? Math.min(1, weights[name] || 0) : null;
+    if (value === null) Object.assign(target, { realtime: null, newvalue: 0, needsUpdate: true });
+    else Object.assign(target, { realtime: value, needsUpdate: true });
+  }
+}
+
+// Called by the library once per frame: the mouth follows the audio clock.
+function drive() {
+  if (!current || !current.started) return;
+  const elapsed = (current.context.currentTime - current.startAt) * 1000;
+  if (elapsed < 0) return;
+  if (elapsed >= current.durationMs) return finish("ended");
+  setMouth(current.mouthAt(current.segments, elapsed));
+}
+
+function finish(reason) {
+  const speech = current;
+  if (!speech) return;
+  current = null;
+  speech.source.onended = null;
+  try { speech.source.stop(); } catch { /* already stopped */ }
+  setMouth(null);
+  show("idle");
+  send({ type: "speakEnd", id: speech.id, reason });
+}
+
+let blocked = null; // a clip the phone refused to play until the avatar is touched
+
+function silence(reason) {
+  blocked = null;
+  generation += 1; // abandons a clip still being analysed
+  if (current) finish(reason);
+  head.stopSpeaking();
+}
+
+async function speakAudio({ id, audio_b64 }) {
+  silence("replaced");
+  const mine = generation;
+  const context = head.audioCtx;
+  try {
+    const bytes = Uint8Array.from(atob(audio_b64), (c) => c.charCodeAt(0));
+    const buffer = await context.decodeAudioData(bytes.buffer);
+    show("thinking");
+    const started = performance.now();
+    const { events, segments } = await analyse(buffer);
+    const analysisMs = Math.round(performance.now() - started);
+    if (mine !== generation) return;
+    await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, 800))]);
+    if (mine !== generation) return;
+    if (context.state !== "running") {
+      show("idle");
+      blocked = { id, audio_b64 };
+      note.textContent = "Touchez l’avatar pour entendre la réponse.";
+      report("audio_blocked", "state " + context.state);
+      return send({ type: "error", code: "audio_blocked", id });
+    }
+    note.textContent = "";
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    const { mouthAt } = await lipsyncModel();
+    current = { id, source, context, segments, mouthAt, durationMs: buffer.duration * 1000, startAt: context.currentTime + 0.08, started: true };
+    source.onended = () => finish("ended");
+    show("speaking");
+    source.start(current.startAt);
+    send({ type: "speakStart", id, analysisMs, durationMs: Math.round(buffer.duration * 1000), visemes: events.length });
+    report("speaking", `analysis ${analysisMs} ms, audio ${Math.round(buffer.duration * 1000)} ms, context ${context.state}`);
+  } catch (error) {
+    if (mine !== generation) return;
+    show("idle");
+    report("speech_failed", describe(error));
+    send({ type: "error", code: "speech_failed", id, detail: describe(error) });
+  }
+}
+
+// Fallback when the server has no synthesiser: a silent track with word timings moves the mouth
+// while the phone's system voice talks. Only approximately synchronised.
+function speak({ id, words, wtimes, wdurations, durationMs }) {
+  silence("replaced");
+  const context = head.audioCtx;
+  const length = Math.max(1, Math.ceil((durationMs / 1000) * context.sampleRate));
+  const audio = context.createBuffer(1, length, context.sampleRate);
+  head.speakAudio({ audio, words, wtimes, wdurations, markers: [() => send({ type: "speakEnd", id, reason: "ended" })], mtimes: [durationMs] }, { lipsyncLang: "fr" });
+  send({ type: "speakStart", id, approximate: true });
+}
+
+const MIRRORED = ["jawOpen", "mouthSmileLeft", "mouthSmileRight", "eyeBlinkLeft", "eyeBlinkRight", "browInnerUp",
+  "browDownLeft", "browDownRight", "browOuterUpLeft", "browOuterUpRight", "mouthPucker", "mouthFunnel",
+  "mouthFrownLeft", "mouthFrownRight", "cheekPuff", "eyeWideLeft", "eyeWideRight"];
+let restore = null;
+function express(blendshapes) {
+  clearTimeout(restore);
+  for (const name of MIRRORED) head.setFixedValue(name, blendshapes[name] || 0);
+  restore = setTimeout(() => { for (const name of MIRRORED) head.setFixedValue(name, null); show(state); }, 4000);
+}
+
+// A still picture of this avatar, so lists and buttons show the same character without a second 3D view.
+function snapshot() {
+  head.renderer.render(head.scene, head.camera);
+  const source = head.renderer.domElement;
+  const side = Math.min(source.width, source.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 192;
+  const paintOn = canvas.getContext("2d");
+  paintOn.fillStyle = "#14487A";
+  paintOn.fillRect(0, 0, 192, 192);
+  paintOn.drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, 192, 192);
+  send({ type: "snapshot", image: canvas.toDataURL("image/jpeg", 0.82) });
+}
+
+function handle(message) {
+  if (!ready) { queue.push(message); return; }
+  try {
+    if (message.type === "load" || message.type === "appearance") { appearance = { ...appearance, ...message.appearance }; paint(); }
+    else if (message.type === "speak_audio") speakAudio(message);
+    else if (message.type === "speak") speak(message);
+    else if (message.type === "stop") { silence("stopped"); show("idle"); }
+    else if (message.type === "state") { if (message.state !== "speaking") { if (current) silence("stopped"); show(message.state); } }
+    else if (message.type === "expression") express(message.blendshapes || {});
+    else if (message.type === "snapshot") snapshot();
+    else if (message.type === "pause") { silence("stopped"); head.stop(); }
+    else if (message.type === "resume") head.start();
+  } catch (error) { fail("command_failed", error); }
+}
+
+function receive(event) {
+  if (typeof event.data !== "string") return;
+  let message; try { message = JSON.parse(event.data); } catch { return; }
+  if (message && message.v === 1) handle(message);
+}
+window.addEventListener("message", receive);
+document.addEventListener("message", receive);
+document.addEventListener("visibilitychange", () => {
+  if (!ready) return;
+  if (document.hidden) { silence("stopped"); head.stop(); } else head.start();
+});
+document.addEventListener("pointerdown", () => {
+  if (!head) return;
+  head.audioCtx.resume().then(() => {
+    const clip = blocked;
+    blocked = null;
+    if (clip) speakAudio(clip);
+  }).catch((error) => report("resume_failed", describe(error)));
+}, { passive: true });
+
+// Read-only values used by the automated browser checks.
+window.credoStage = {
+  mouth: () => (head ? VISEMES.filter((v) => v !== "sil").reduce((top, v) => Math.max(top, head.mtAvatar["viseme_" + v]?.value || 0), 0) : null),
+  speaking: () => current !== null,
+  state: () => state,
+};
+
+async function boot() {
+  const started = performance.now();
+  try {
+    // Safari 16.4 and later: play the voice even when the phone's silent switch is on.
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (error) { report("audio_session", describe(error)); }
+    const probe = document.createElement("canvas").getContext("webgl2");
+    report("boot", `webgl2 ${!!probe}, screen ${screen.width}x${screen.height}@${window.devicePixelRatio}, view ${innerWidth}x${innerHeight}`);
+    if (!probe) throw new Error("WebGL 2 is not available");
+    probe.getExtension("WEBGL_lose_context")?.loseContext();
+    THREE = await import("three");
+    const { TalkingHead } = await import("talkinghead");
+    report("libraries", `${Math.round(performance.now() - started)} ms`);
+    head = new TalkingHead(document.getElementById("stage"), {
+      lipsyncModules: ["fr"], lipsyncLang: "fr", cameraView: "head", modelFPS: mobile ? 25 : 30,
+      modelPixelRatio: Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2) / (window.devicePixelRatio || 1),
+      cameraRotateEnable: false, avatarIdleEyeContact: 0.6, avatarSpeakingEyeContact: 0.8,
+      lightAmbientIntensity: 1.1, lightDirectIntensity: 9, lightDirectColor: 0xbfd0e8, avatarIdleHeadMove: 0.25,
+    });
+    head.opt.update = drive;
+    head.renderer.domElement.addEventListener("webglcontextlost", () => fail("context_lost", "context lost"));
+    const base = catalog.bases.find((b) => b.id === appearance.base) || catalog.bases[0];
+    // Phones get the same character with smaller textures: less to download and to hold in memory.
+    const load = (file) => head.showAvatar({ url: "/avatar/vendor/avatars/" + file, body: base.body, avatarMood: "neutral", lipsyncLang: "fr" });
+    let file = mobile && base.lite ? base.lite : base.file;
+    try { await load(file); } catch (error) {
+      if (file === base.file) throw error;
+      report("lite_failed", describe(error));
+      await load(file = base.file);
+    }
+    ready = true;
+    note.textContent = "";
+    paint();
+    queue.splice(0).forEach(handle);
+    send({ type: "loaded", ms: Math.round(performance.now() - started) });
+    report("loaded", `${Math.round(performance.now() - started)} ms, ${file}, audio ${head.audioCtx.state}`);
+    // Warm the lip sync model so that the first answer is not delayed.
+    lipsyncModel().catch(() => {});
+  } catch (error) {
+    fail(String(error).includes("WebGL") ? "webgl_unavailable" : "load_failed", error);
+  }
+}
+send({ type: "ready" });
+boot();
+</script>
+</body>
+</html>

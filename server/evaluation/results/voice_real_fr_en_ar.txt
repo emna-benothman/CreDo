@@ -1,0 +1,7 @@
+Real recordings from public test sets · engine local · CPU, 4 threads, greedy decoding
+fr (fleurs)                        n= 25  WER  11.8 % (95 %: 9-15)  CER   5.1 %  processing/audio time 0.38
+                                   band high   n= 25  WER  11.8 %
+en (fleurs)                        n= 25  WER   7.2 % (95 %: 5-10)  CER   3.0 %  processing/audio time 0.58
+                                   band high   n= 25  WER   7.2 %
+ar (fleurs)                        n= 25  WER  23.2 % (95 %: 19-29)  CER   6.4 %  processing/audio time 0.39
+                                   band high   n= 25  WER  23.2 %

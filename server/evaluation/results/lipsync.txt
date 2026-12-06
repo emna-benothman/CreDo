@@ -1,0 +1,38 @@
+Lip sync against synthesiser phoneme timings (SYNTHETIC speech; model trained on English).
+fr: 8 sentences
+    lips close on p/b/m            8/15 = 53 % (95 %: 30-75 %)
+    lip-teeth shape on f/v         12/18 = 67 % (95 %: 44-84 %)
+    mouth opens on a-like vowels   30/30 = 100 % (95 %: 89-100 %)
+    lips round on o/u              19/27 = 70 % (95 %: 52-84 %)
+    mouth still during silence     64/64 frames
+    mouth moving during speech     1659/1675 frames
+    model timeline not closed      0 sentence(s) (the stage releases the mouth when audio ends)
+en: 8 sentences
+    lips close on p/b/m            9/15 = 60 % (95 %: 36-80 %)
+    lip-teeth shape on f/v         6/8 = 75 % (95 %: 41-93 %)
+    mouth opens on a-like vowels   17/17 = 100 % (95 %: 82-100 %)
+    lips round on o/u              15/18 = 83 % (95 %: 61-94 %)
+    mouth still during silence     0/0 frames
+    mouth moving during speech     1632/1646 frames
+    model timeline not closed      1 sentence(s) (the stage releases the mouth when audio ends)
+ar: 8 sentences
+    lips close on p/b/m            15/19 = 79 % (95 %: 57-91 %)
+    lip-teeth shape on f/v         3/5 = 60 % (95 %: 23-88 %)
+    mouth opens on a-like vowels   76/84 = 90 % (95 %: 82-95 %)
+    lips round on o/u              14/20 = 70 % (95 %: 48-85 %)
+    mouth still during silence     18/18 frames
+    mouth moving during speech     1805/1849 frames
+    model timeline not closed      0 sentence(s) (the stage releases the mouth when audio ends)
+aeb (Derja text read by the Standard Arabic voice): 8 sentences
+    lips close on p/b/m            14/22 = 64 % (95 %: 43-80 %)
+    lip-teeth shape on f/v         5/6 = 83 % (95 %: 44-97 %)
+    mouth opens on a-like vowels   74/79 = 94 % (95 %: 86-97 %)
+    lips round on o/u              21/29 = 72 % (95 %: 54-85 %)
+    mouth still during silence     3/3 frames
+    mouth moving during speech     1962/2056 frames
+    model timeline not closed      0 sentence(s) (the stage releases the mouth when audio ends)
+
+Check on the scoring itself (fr, en, ar, a second synthesis): shifting the mouth timeline by
+-80 to +80 ms or lowering the p/b/m threshold to 0.2 leaves the counts essentially unchanged;
+shifting by 120 ms makes them collapse. The misses are the model's, not a timing offset.
+Synthesis varies slightly from run to run, so counts may differ by one or two.

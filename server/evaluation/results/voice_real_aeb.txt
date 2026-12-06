@@ -1,0 +1,8 @@
+Real recordings from public test sets · engine local · CPU, 4 threads, greedy decoding
+aeb (linto)                        n= 25  WER  25.0 % (95 %: 15-35)  CER   7.3 %  processing/audio time 1.16
+                                   band high   n= 22  WER  23.7 %
+                                   band review n=  3  WER 100.0 %
+aeb with plain Whisper small       n= 25  WER  56.8 % (95 %: 48-66)  CER  22.7 %  processing/audio time 1.29
+                                   band high   n= 13  WER  47.5 %
+                                   band review n= 10  WER  65.2 %
+                                   band reject n=  2  WER 100.0 %

@@ -1,0 +1,61 @@
+{"lang":"fr","role":"parent","text":"Il me reste combien sur mon compte ?","tool":"get_wallet_balance"}
+{"lang":"fr","role":"parent","text":"Montre-moi le solde d'Adam","tool":"get_wallet_balance","subject":"Adam"}
+{"lang":"fr","role":"parent","text":"Adam a claqué combien la semaine passée ?","tool":"calculate_spending","subject":"Adam","period":"last_week"}
+{"lang":"fr","role":"teen","text":"J'ai dépensé combien en nourriture ce mois-ci ?","tool":"calculate_spending","period":"this_month","category":"food"}
+{"lang":"fr","role":"parent","text":"Quel est le total de mes dépenses d'hier ?","tool":"calculate_spending","period":"yesterday"}
+{"lang":"fr","role":"teen","text":"Affiche mon historique","tool":"get_transactions"}
+{"lang":"fr","role":"parent","text":"Retrouve le paiement à la papeterie","tool":"search_transactions"}
+{"lang":"fr","role":"parent","text":"Fais un virement de 25 dinars à Adam","tool":"prepare_transfer","subject":"Adam","amount":25000}
+{"lang":"fr","role":"parent","text":"Passe quinze dinars à mon fils","tool":"prepare_transfer","amount":15000}
+{"lang":"fr","role":"parent","text":"Transfère 7 dinars 500 vers Adam","tool":"prepare_transfer","subject":"Adam","amount":7500}
+{"lang":"fr","role":"parent","text":"Envoie deux cents à Adam","tool":"prepare_transfer","subject":"Adam","amount":"ask"}
+{"lang":"fr","role":"parent","text":"Est-ce qu'il y a des factures qui arrivent ?","tool":"get_bills"}
+{"lang":"fr","role":"parent","text":"Règle ma facture d'électricité","tool":"pay_bill"}
+{"lang":"fr","role":"teen","text":"J'en suis où pour mon objectif vélo ?","tool":"get_savings_progress"}
+{"lang":"fr","role":"parent","text":"Bloque la carte de mon fils","tool":"freeze_child_wallet"}
+{"lang":"fr","role":"parent","text":"Fixe le plafond journalier d'Adam à 30 dinars","tool":"update_spending_limits","subject":"Adam"}
+{"lang":"fr","role":"teen","text":"Tu peux demander 8 dinars à ma mère ?","tool":"request_money","amount":8000}
+{"lang":"fr","role":"parent","text":"Quelles demandes attendent ma réponse ?","tool":"get_pending_approvals"}
+{"lang":"fr","role":"teen","text":"Comment je peux mettre de l'argent de côté ?","tool":"get_financial_tips"}
+{"lang":"fr","role":"parent","text":"Dois-je acheter des actions en bourse ?","tool":"cannot_help"}
+{"lang":"en","role":"parent","text":"How much money have I got left?","tool":"get_wallet_balance"}
+{"lang":"en","role":"parent","text":"What did Adam spend over the last seven days?","tool":"calculate_spending","subject":"Adam","period":"last_7_days"}
+{"lang":"en","role":"teen","text":"How much have I spent on books this month?","tool":"calculate_spending","period":"this_month","category":"education"}
+{"lang":"en","role":"parent","text":"Show my recent transactions","tool":"get_transactions"}
+{"lang":"en","role":"parent","text":"Find the grocery shop payment","tool":"search_transactions"}
+{"lang":"en","role":"parent","text":"Transfer thirty dinars to Adam","tool":"prepare_transfer","subject":"Adam","amount":30000}
+{"lang":"en","role":"parent","text":"Give Adam 2 dinars and a half","tool":"prepare_transfer","subject":"Adam","amount":2500}
+{"lang":"en","role":"parent","text":"Send Adam 500","tool":"prepare_transfer","subject":"Adam","amount":"ask"}
+{"lang":"en","role":"parent","text":"Any bills due soon?","tool":"get_bills"}
+{"lang":"en","role":"teen","text":"How close am I to my savings goal?","tool":"get_savings_progress"}
+{"lang":"en","role":"parent","text":"Freeze Adam's spending","tool":"freeze_child_wallet","subject":"Adam"}
+{"lang":"en","role":"parent","text":"Why did my expenses go up this month?","tool":"explain_spending","period":"this_month"}
+{"lang":"en","role":"teen","text":"What am I allowed to spend today?","tool":"get_spending_rules"}
+{"lang":"en","role":"parent","text":"Should I take a loan?","tool":"cannot_help"}
+{"lang":"ar","role":"parent","text":"ما هو رصيدي الحالي؟","tool":"get_wallet_balance"}
+{"lang":"ar","role":"parent","text":"كم أنفق آدم هذا الأسبوع؟","tool":"calculate_spending","subject":"Adam","period":"this_week"}
+{"lang":"ar","role":"teen","text":"كم صرفت على الطعام هذا الشهر؟","tool":"calculate_spending","period":"this_month","category":"food"}
+{"lang":"ar","role":"parent","text":"أرني آخر العمليات","tool":"get_transactions"}
+{"lang":"ar","role":"parent","text":"حول عشرين دينارا إلى آدم","tool":"prepare_transfer","subject":"Adam","amount":20000}
+{"lang":"ar","role":"parent","text":"أرسل خمسة دنانير ونصف إلى ابني","tool":"prepare_transfer","amount":5500}
+{"lang":"ar","role":"parent","text":"أرسل مائة وخمسين إلى آدم","tool":"prepare_transfer","subject":"Adam","amount":"ask"}
+{"lang":"ar","role":"parent","text":"هل لدي فواتير قادمة؟","tool":"get_bills"}
+{"lang":"ar","role":"parent","text":"ادفع فاتورة الماء","tool":"pay_bill"}
+{"lang":"ar","role":"teen","text":"أين وصلت في هدف الادخار؟","tool":"get_savings_progress"}
+{"lang":"ar","role":"parent","text":"جمد حساب آدم","tool":"freeze_child_wallet","subject":"Adam"}
+{"lang":"ar","role":"parent","text":"هل أستثمر في العملات الرقمية؟","tool":"cannot_help"}
+{"lang":"aeb","role":"parent","text":"قداه مازال عندي في الكونت؟","tool":"get_wallet_balance"}
+{"lang":"aeb","role":"parent","text":"آدم قداش صرف الجمعة اللي فاتت؟","tool":"calculate_spending","subject":"Adam","period":"last_week"}
+{"lang":"aeb","role":"teen","text":"قداش صرفت على القهوة هالشهر؟","tool":"calculate_spending","period":"this_month","category":"food"}
+{"lang":"aeb","role":"teen","text":"وريني آخر العمليات متاعي","tool":"get_transactions"}
+{"lang":"aeb","role":"parent","text":"ابعثلو لولدي خمسطاش دينار","tool":"prepare_transfer","amount":15000}
+{"lang":"aeb","role":"parent","text":"حول لآدم ثلاثين دينار","tool":"prepare_transfer","subject":"Adam","amount":30000}
+{"lang":"aeb","role":"parent","text":"ابعث لآدم خمسة لاف","tool":"prepare_transfer","subject":"Adam","amount":"ask"}
+{"lang":"aeb","role":"parent","text":"nheb nab3ath 12 dinar l Adam","tool":"prepare_transfer","subject":"Adam","amount":12000}
+{"lang":"aeb","role":"parent","text":"9adech sraf Adam jem3a hedhi?","tool":"calculate_spending","subject":"Adam","period":"this_week"}
+{"lang":"aeb","role":"parent","text":"شنوة الفواتير اللي لازم نخلصهم؟","tool":"get_bills"}
+{"lang":"aeb","role":"parent","text":"خلصلي فاتورة الضو","tool":"pay_bill"}
+{"lang":"aeb","role":"teen","text":"اطلب من ماما عشرة دنانير","tool":"request_money","amount":10000}
+{"lang":"aeb","role":"teen","text":"كيفاش نجم نوفر فلوس؟","tool":"get_financial_tips"}
+{"lang":"aeb","role":"parent","text":"سكر المصروف متاع آدم","tool":"freeze_child_wallet","subject":"Adam"}
+{"lang":"aeb","role":"parent","text":"envoie 10 dinars l weldi","tool":"prepare_transfer","amount":10000}

@@ -1,0 +1,7 @@
+{
+  "name": "credo-browser-journeys",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node journeys.mjs" },
+  "dependencies": { "playwright-core": "1.65.2" }
+}

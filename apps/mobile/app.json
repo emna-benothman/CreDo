@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "CreDo",
+    "slug": "credo",
+    "scheme": "credo",
+    "version": "0.2.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "tn.credo.demo"
+    },
+    "android": {
+      "package": "tn.credo.demo"
+    },
+    "web": {
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "expo-asset",
+      [
+        "expo-audio",
+        { "microphonePermission": "CreDo enregistre votre voix seulement quand vous appuyez sur le micro, pour transcrire votre demande." }
+      ],
+      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "CreDo utilise la caméra pour lire les QR codes et, si vous l'acceptez, pour analyser votre visage.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        { "faceIDPermission": "CreDo demande à votre appareil de confirmer que c'est vous." }
+      ]
+    ]
+  }
+}
