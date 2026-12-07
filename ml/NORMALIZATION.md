@@ -1,6 +1,6 @@
 # Normalisation des transcriptions — CreDo STT (`ml/NORMALIZATION.md`)
 
-Ce document définit l'orthographe canonique unique utilisée pour préparer les transcriptions avant l'entraînement et l'évaluation de Whisper. Toutes les formes numériques et financières sont alignées sur [amounts.ts](file:///D:/credo-voice/api/src/domain/amounts.ts).
+Ce document définit l'orthographe canonique unique utilisée pour préparer les transcriptions avant l'entraînement et l'évaluation de Whisper. Toutes les formes numériques et financières sont alignées sur [amounts.ts](../api/src/domain/amounts.ts).
 
 ## 1. Règles générales
 1. **Unicode & casse** : normalisation `NFKC`, suppression des caractères de contrôle, minuscules pour le texte latin/français/derja romanisé.

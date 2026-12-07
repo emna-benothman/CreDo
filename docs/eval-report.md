@@ -4,16 +4,16 @@
 > Aucun modèle Whisper n'a été entraîné ici et **aucune métrique WER ou erreur sur les montants réelle n'a encore été mesurée** (0 h d'enregistrements B2 collectés ; GPU locale 8 Go VRAM sans paquets PyTorch/Transformers installés, et Règle R5 interdisant tout entraînement < 10 h ou sur CPU).
 
 ## 1. Validation du code d'évaluation (`ml/evaluate.py`)
-Le script [evaluate.py](file:///D:/credo-voice/ml/evaluate.py) a été validé sur un mini jeu **SYNTHÉTIQUE** (`test_evaluate_pipeline_only_synthetic` dans [test_pipeline.py](file:///D:/credo-voice/ml/test_pipeline.py)) **uniquement pour tester le code** :
-- Extraction et comparaison des montants via `parseAmount` ([amounts.ts](file:///D:/credo-voice/api/src/domain/amounts.ts)) ;
+Le script [evaluate.py](../ml/evaluate.py) a été validé sur un mini jeu **SYNTHÉTIQUE** (`test_evaluate_pipeline_only_synthetic` dans [test_pipeline.py](../ml/test_pipeline.py)) **uniquement pour tester le code** :
+- Extraction et comparaison des montants via `parseAmount` ([amounts.ts](../api/src/domain/amounts.ts)) ;
 - Calcul WER global, WER par région/genre/condition, erreur sur noms, taux de redemande et intervalles de confiance bootstrap à 95 % ;
 - Porte de décision (`verdict_comparison`) : vérifie que le verdict rejette automatiquement un modèle qui dégrade le taux d'erreur sur les montants même si son WER global s'améliore.
 
-Résultat de validation du pipeline Python (`python D:\credo-voice\ml\test_pipeline.py`) :
+Résultat de validation du pipeline Python (`python ml/test_pipeline.py`) :
 - `Ran 8 tests in 6.381s — OK` (aucun échec).
 
 ## 2. Commande à exécuter après entraînement réel (GPU >= 24 Go, >= 10 h réelles)
-Une fois les données B2 collectées, préparées par [prepare_data.py](file:///D:/credo-voice/ml/prepare_data.py) et le modèle fine-tuné via [finetune_whisper_lora.py](file:///D:/credo-voice/ml/finetune_whisper_lora.py) :
+Une fois les données B2 collectées, préparées par [prepare_data.py](../ml/prepare_data.py) et le modèle fine-tuné via [finetune_whisper_lora.py](../ml/finetune_whisper_lora.py) :
 
 ```bash
 python ml/evaluate.py \

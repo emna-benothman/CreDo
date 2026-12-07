@@ -30,3 +30,10 @@ apps/mobile/android/
 *.wav
 ml/data/
 ml/checkpoints/
+
+# editor and tool settings of one computer
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

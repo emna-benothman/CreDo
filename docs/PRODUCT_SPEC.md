@@ -116,7 +116,7 @@ Limits: low revenue per teen account; children's data and consent are heavy obli
 
 ## 9. Reference project (Kashy folder)
 
-`kashy/` is a static web demo: [index.html](../kashy/index.html), [css/style.css](../kashy/css/style.css), [js/app.js](../kashy/js/app.js) (86 lines, largely minified), [assets/logo.svg](../kashy/assets/logo.svg). It has no backend, persistence, tests or build step. It already carries the name "CreDo", while **Kashy is a real product of Tunisie Telecom** — CreDo must not reuse the Kashy name, logo or look, or suggest any link.
+`design/mockup/` is a static web demo: [index.html](../design/mockup/index.html), [css/style.css](../design/mockup/css/style.css), [js/app.js](../design/mockup/js/app.js) (86 lines, largely minified), [assets/logo.svg](../design/mockup/assets/logo.svg). It has no backend, persistence, tests or build step. It already carries the name "CreDo", while **Kashy is a real product of Tunisie Telecom** — CreDo must not reuse the Kashy name, logo or look, or suggest any link.
 
 ### 9.1 What exists
 

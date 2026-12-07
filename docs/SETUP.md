@@ -14,7 +14,7 @@ Tested on one Windows 11 computer with Python 3.12, Node 24 and npm 11.
 
 No Docker, no administrator rights, no PostgreSQL installation: the setup script downloads portable PostgreSQL 17.12.
 
-> **OneDrive.** This repository sits in a OneDrive folder. `apps/mobile/node_modules` (about 500 MB, many small files) will be synchronised and can slow or lock builds. Moving the repository outside OneDrive is recommended. The database and Python environment are already kept in `%LOCALAPPDATA%\CreDo`.
+> **OneDrive.** If you clone this repository into a OneDrive folder, `apps/mobile/node_modules` (about 500 MB, many small files) will be synchronised and can slow or lock builds. Cloning outside OneDrive is recommended. The database and Python environment are already kept in `%LOCALAPPDATA%\CreDo`.
 
 ## 2. First time
 

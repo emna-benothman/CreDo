@@ -6,8 +6,8 @@ Status on 5 December 2026, after Stage 3. Licences are as declared by each packa
 
 | Item | Where | Note |
 |---|---|---|
-| HTML mockup, its design language and icon path strings | `kashy/`, reused in `apps/mobile/src/ui/Icon.tsx` | Described by the team as its own design. If any icon was copied from an icon set, add that set here |
-| "Kashy" name | folder name | A product of Tunisie Telecom. Not used in the app |
+| HTML mockup, its design language and icon path strings | `design/mockup/`, reused in `apps/mobile/src/ui/Icon.tsx` | Described by the team as its own design. If any icon was copied from an icon set, add that set here |
+| "Kashy" name | former name of the mockup folder | A product of Tunisie Telecom. Not used in the app |
 | CreDo mark and hero artwork | `apps/mobile/src/ui/Logo.tsx`, `Hero.tsx` | Drawn for this project |
 
 ## 2. Mobile app (direct dependencies, installed)
@@ -73,6 +73,8 @@ The speech models and voices it uses on this computer are those of section 4, se
 |---|---|---|---|
 | YuNet `face_detection_yunet_2023mar.onnx` | opencv_zoo @ 48b10fa | MIT (Shiqi Yu) | keep notice |
 | SFace `face_recognition_sface_2021dec.onnx` | opencv_zoo @ 48b10fa | Apache-2.0 | keep notice; training-data terms not reviewed |
+| WeSpeaker ResNet34 `wespeaker_resnet34_LM.onnx` (speaker verification), as redistributed by sherpa-onnx (`speaker-recongition-models` release, SHA-256 pinned in `scripts/fetch_models.py`) | WeSpeaker project, Apache-2.0 | keep notice; trained on VoxCeleb: **training-data terms not reviewed, check before any commercial use** |
+| LibriSpeech `validation.clean` recordings (tests only, never committed or shipped) | OpenSLR / Hugging Face `openslr/librispeech_asr` | CC-BY-4.0 (V. Panayotov et al.) | attribute; used by `scripts/e2e/fetch_voice_corpus.py` |
 | `face_landmarker.task` | Google MediaPipe models, version 1 | Apache-2.0 (per model card) | not for identity recognition or surveillance |
 | `best_model_quantized.onnx` (anti-spoof) | facenox/face-antispoof-onnx @ 2f8dd93, based on Minivision's Silent-Face-Anti-Spoofing | Apache-2.0 | trained on a research dataset (CelebA-Spoof): **prototype only** |
 | three.js | npm 0.186.1 | MIT | keep notice |

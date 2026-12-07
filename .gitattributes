@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+*.png binary
+*.glb binary
+*.onnx binary
