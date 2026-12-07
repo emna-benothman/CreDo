@@ -1,6 +1,7 @@
 """Download the pretrained models CreDo runs locally. Nothing is trained here.
 
     py -3.12 scripts/fetch_models.py speech     # speech recognition and voices (~2.2 GB kept, ~4 GB downloaded)
+    py -3.12 scripts/fetch_models.py speaker    # speaker verification: who is speaking (27 MB)
     py -3.12 scripts/fetch_models.py llm        # local language model and runtime (~2.8 GB)
     py -3.12 scripts/fetch_models.py all
 
@@ -39,6 +40,10 @@ WHISPER_BASE = ("openai/whisper-small", "973afd24965f72e36ca33b3055d56a652f456b4
                 "1d7734884874f1a1513ed9aa760a4f8e97aaa02fd6d93a3a85d27b2ae9ca596b")
 DERJA = ("TheBiggyBang/whisper-small-tunisian-derja", "7adf288a170c41f0778f6bb17d6dd8170a4586e7",
          "da0d043d70520f82543e3377dc5dcc22f5fbfed65a76d1111f89249058184c93")
+# Speaker verification: WeSpeaker ResNet34 (VoxCeleb, ONNX), as published by the sherpa-onnx project.
+SPEAKER_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+               "wespeaker_en_voxceleb_resnet34_LM.onnx")
+SPEAKER_SHA = "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012"
 LLAMA_URL = "https://github.com/ggml-org/llama.cpp/releases/download/b13018/llama-b13018-bin-win-vulkan-x64.zip"
 LLAMA_SHA = "5481437d981f73dc7daf3b793ce7bf0ec63bf19ec8983adda24c48d2785d5b4f"
 LLM = ("unsloth/Qwen3.5-4B-GGUF", "e87f176479d0855a907a41277aca2f8ee7a09523", "Qwen3.5-4B-Q4_K_M.gguf",
@@ -118,6 +123,10 @@ def recognition():
     shutil.rmtree(work)  # only the two files downloaded above
 
 
+def speaker():
+    download(SPEAKER_URL, MODELS / "speaker" / "wespeaker_resnet34_LM.onnx", SPEAKER_SHA)
+
+
 def llm():
     if os.name != "nt":
         sys.exit("The bundled runtime is for Windows. Install llama.cpp yourself and point ASSISTANT_LLM_URL at it.")
@@ -134,10 +143,12 @@ def llm():
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
-    if what not in ("speech", "llm", "all"):
+    if what not in ("speech", "speaker", "llm", "all"):
         sys.exit(__doc__)
     if what in ("speech", "all"):
         speech()
+    if what in ("speaker", "all"):
+        speaker()
     if what in ("llm", "all"):
         llm()
     print("Models ready in", MODELS)

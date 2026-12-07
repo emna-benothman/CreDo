@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 
 import { AvatarDot } from "@/features/avatar/AvatarDot";
+import { UI } from "@/features/tour/content";
 import { useMe, useSession } from "@/session/SessionContext";
 import { Badge, Button, Card, Chips, ErrorText, ListItem, Mute, Row, Screen, Txt } from "@/ui/components";
 import { ThemeChoice, useThemeChoice } from "@/ui/theme";
@@ -31,10 +32,12 @@ export default function Profile() {
           <Button label="Compléter" variant="soft" small style={{ marginTop: 8 }} onPress={() => router.push(me.avatar?.saved ? "/edit-profile" : "/avatar")} />
         </Card>
       )}
+      <ListItem icon="help" title={UI.entry} subtitle={UI.entrySubtitle} onPress={() => router.push("/discover")} />
       <ListItem icon="user" title="Mes informations" subtitle="Prénom, langue, gouvernorat" onPress={() => router.push("/edit-profile")} />
       <ListItem icon="face" title="Mon avatar" subtitle="Apparence et voix" onPress={() => router.push("/avatar")} />
       <ListItem icon="shield" title="Sécurité" subtitle={parent ? "Appareils, sessions, demandes d’accès" : "Mes appareils et sessions"} onPress={() => router.push("/security")} />
       {parent && <ListItem icon="eye" title="Vérification du visage" subtitle="Expérimental · avec votre consentement" onPress={() => router.push("/face")} />}
+      <ListItem icon="mic" title="Ma voix" subtitle="L’assistant ne répond qu’à votre voix" onPress={() => router.push("/voice-id")} />
       <ListItem icon="doc" title="Consentements" subtitle="Caméra et analyse du visage" onPress={() => router.push("/consents")} />
       <ListItem icon="bell" title="Notifications" onPress={() => router.push("/notifications")} />
       <ListItem icon="gear" title="Serveur" subtitle="Adresse du backend" onPress={() => router.push("/server")} />

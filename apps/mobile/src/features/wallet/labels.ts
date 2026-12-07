@@ -61,6 +61,8 @@ export function notificationText(n: NotificationItem): { title: string; body: st
     case "approval.decided": return p.decision === "executed"
       ? { title: "Demande acceptée", body: `${amount} · ${p.label}.`, icon: "check" }
       : { title: "Demande refusée", body: `${amount} · ${p.label}.`, icon: "x" };
+    // The playful login reminder (simulated, never a real bill): the server wrote the sentence and picked the icon.
+    case "bill.demo_reminder": return { title: String(p.title ?? "Rappel de démo"), body: String(p.body ?? ""), icon: p.icon === "drop" ? "drop" : "bolt" };
     case "bill.completed": return { title: "Facture réglée (simulation)", body: `${p.biller} : ${amount}.`, icon: "bolt" };
     case "bill.failed": return { title: "Facture refusée, montant remboursé", body: `${p.biller} : ${amount}.`, icon: "bolt" };
     case "device.new_login": return { title: "Connexion depuis un nouvel appareil", body: `${p.device} (${p.platform}). Si ce n’est pas vous, changez de mot de passe et vérifiez la sécurité.`, icon: "shield" };
@@ -90,7 +92,7 @@ export function notificationText(n: NotificationItem): { title: string; body: st
     case "security.device_trusted": return { title: "Nouvel appareil autorisé", body: `${p.device}.`, icon: "shield" };
     case "security.failed_logins": return { title: "Essais de mot de passe", body: "Plusieurs mots de passe erronés sur votre compte. Si ce n’est pas vous, vérifiez la sécurité.", icon: "shield" };
     case "security.password_changed": return { title: "Mot de passe modifié", body: "Les autres sessions ont été fermées. Si ce n’est pas vous, utilisez un code de récupération.", icon: "shield" };
-    case "security.settings_changed": return { title: "Réglage de sécurité modifié", body: ({ recovery_codes: "Nouveaux codes de récupération.", face_required_on: "Vérification du visage exigée.", face_required_off: "Vérification du visage désactivée.", face_erased: "Données du visage effacées." } as Record<string, string>)[p.what] ?? "", icon: "shield" };
+    case "security.settings_changed": return { title: "Réglage de sécurité modifié", body: ({ recovery_codes: "Nouveaux codes de récupération.", face_required_on: "Vérification du visage exigée.", face_required_off: "Vérification du visage désactivée.", face_erased: "Données du visage effacées.", voice_enrolled: "Voix enregistrée pour l’assistant.", voice_replaced: "Voix de l’assistant remplacée.", voice_erased: "Empreinte vocale effacée." } as Record<string, string>)[p.what] ?? "", icon: "shield" };
     default: return { title: "Notification", body: n.kind, icon: "bell" };
   }
 }

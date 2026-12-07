@@ -27,6 +27,8 @@ export type Me = {
   family?: { id: string; name: string } | null;
   avatar?: Appearance;
   face_required_for_sensitive?: boolean;
+  /** The voice the assistant answers to has been enrolled (see features/voiceid). */
+  voice_enrolled?: boolean;
   /** Answers to the sign-up questions (null for accounts made before them). */
   onboarding?: Questionnaire | null;
   /** What to suggest after sign-up, in order, from those answers. */
@@ -157,6 +159,9 @@ export type DeviceRow = { id: string; name: string; platform: string; key_tier: 
 export type SessionRow = { id: string; user: string; device: string; platform: string; trust: string; last_seen_at: string; current: boolean };
 export type EnrollmentRow = { id: string; device: string; platform: string; created_at: string };
 export type SecurityEvent = { id: string; action: string; outcome: string; at: string };
+
+/** Where the owner's voice enrolment stands (GET /voice/id). The server never sends the voice description itself. */
+export type VoiceIdStatus = { available: boolean; consent: boolean; enrolled: boolean; enrolled_at: string | null; sentences: number; note: string };
 
 export type FaceStatus = { available: boolean; consent: boolean; enrolled: boolean; enrolled_at: string | null; required_for_sensitive: boolean };
 export type FaceSessionInfo = { id: string; purpose: "enroll" | "verify"; steps: { name: string; instruction: string }[] };

@@ -43,6 +43,7 @@ async function startWsServer(opts: {
     sessionSecret: SECRET,
     deviceAuth: new DevPinDeviceAuth("1234"),
     voice: {
+      speaker: null,
       stt: opts.stt ?? [fakeStt()],
       tts: null,
       orchestrator: new Orchestrator(opts.llm ?? okLlm(), repo, { maxVoiceTransferMillimes: 500_000 }),
@@ -223,6 +224,7 @@ describe("WebSocket /voice (F3 & A3)", () => {
 
     const repo = new MemoryRepo();
     attachVoiceSession(sock, {
+      speaker: null,
       stt: [fakeStt()],
       tts: null,
       orchestrator: new Orchestrator({

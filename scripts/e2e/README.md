@@ -4,6 +4,8 @@ Drives the **web build** of the app in headless Microsoft Edge against a real ba
 
 `voice_bridge_check.mts` and `voice_journey.mjs` check the voice assistant: the first against a real backend over the WebSocket, the second in the browser. The language model is **scripted** (no key): they show the plumbing, the permissions and that nothing moves before confirmation, not the quality of Gemini's answers or voice. Start the backend with `VOICE_SERVICE_SECRET=<32+ chars> VOICE_SERVICE_PORT=3020`, then `cd api && BACKEND=… SECRET=… PARENT=<id> TEEN=<id> SERVE_PORT=3020 npx tsx ../scripts/e2e/voice_bridge_check.mts --serve`, build the web export and run `node voice_journey.mjs`.
 
+`voiceid_check.mts` checks speaker verification end to end (real backend and speaker model, recordings of different people from `fetch_voice_corpus.py`, counting stand-ins for the recogniser and the language model): see its header for the command and [../../docs/VOICE_ID.md](../../docs/VOICE_ID.md).
+
 It is a test harness only. It says nothing about an iPhone: no Face ID or passcode prompt, no iOS audio session or silent switch, no WebView, no camera.
 
 Use a **separate database and ports** so a running demo is not touched.

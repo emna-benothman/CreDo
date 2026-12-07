@@ -1,5 +1,5 @@
 """The web server's side of the speech worker processes: one for synthesis, one for
-recognition, each with a time limit. See voice/worker.py."""
+recognition, one for the speaker's voice, each with a time limit. See voice/worker.py."""
 import atexit
 import queue
 import subprocess
@@ -71,10 +71,10 @@ class Worker:
             self.lock.release()
 
 
-synthesis, recognition = Worker("synthesis"), Worker("recognition")
+synthesis, recognition, speaker = Worker("synthesis"), Worker("recognition"), Worker("speaker")
 
 
 @atexit.register
 def _shut_down():
-    for worker in (synthesis, recognition):
+    for worker in (synthesis, recognition, speaker):
         worker.stop()

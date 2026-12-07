@@ -29,6 +29,7 @@ function listener(heard: string[], reply = "عندك مية دينار.\n§§\n3
   const spoken: string[] = [];
   const tts: TtsProvider = { async synthesize(text) { spoken.push(text); return { mime: "audio/wav", data: Buffer.from("RIFF") }; } };
   attachVoiceSession(sock, {
+    speaker: null,
     stt: [{ name: "stt", async transcribe() { return { text: heard[Math.min(n++, heard.length - 1)]!, confidence: 0.95 }; }, async transcribeFile() { return { text: heard[Math.min(n++, heard.length - 1)]!, confidence: null }; } }],
     tts, orchestrator: new Orchestrator(llm, new MemoryRepo(), { maxVoiceTransferMillimes: 500_000 }),
     authenticate: () => U, sttMinConfidence: 0.5, maxAudioBytes: 320_000, maxUtterancesPerMin: 20, ...extra,

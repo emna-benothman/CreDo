@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import type { Me } from "@/api/types";
 import { useSession } from "@/session/SessionContext";
 
-type Step = "codes" | "profile" | "avatar" | "face" | "child";
+type Step = "codes" | "profile" | "avatar" | "voice" | "face" | "child";
 
 /**
  * The first-run path: recovery codes, profile (skipped when the questionnaire already gave it), avatar, then
@@ -15,11 +15,16 @@ export function stepAfter(me: Me, from: Step): Step | null {
   switch (from) {
     case "codes": return answered ? "avatar" : "profile";
     case "profile": return "avatar";
-    case "avatar": return wants.includes("face") ? "face" : wants.includes("add_child") ? "child" : null;
+    case "avatar": return needsVoice(me) ? "voice" : afterVoice(wants);
+    case "voice": return afterVoice(wants);
     case "face": return wants.includes("add_child") ? "child" : null;
     case "child": return null;
   }
 }
+
+/** The assistant only answers its owner's voice: read a few sentences, unless the user chose to write only. */
+const needsVoice = (me: Me) => !me.voice_enrolled && me.onboarding?.assistant !== "text";
+const afterVoice = (wants: string[]): Step | null => wants.includes("face") ? "face" : wants.includes("add_child") ? "child" : null;
 
 export function useAdvance() {
   const { me, setOnboarding } = useSession();

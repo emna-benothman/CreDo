@@ -15,7 +15,7 @@ const EVENT: Record<string, string> = {
   "auth.pin_login": "Connexion par PIN", "auth.paired": "Téléphone associé", "auth.recovery_used": "Code de récupération utilisé",
   "device.approved": "Appareil validé", "device.rejected": "Appareil refusé", "device.revoked": "Appareil retiré",
   "device.enrollment_requested": "Demande d’accès", "stepup.failed": "Signature refusée", "session.revoked": "Session fermée",
-  "consent.granted": "Consentement donné", "consent.withdrawn": "Consentement retiré", "face.enroll": "Enregistrement du visage",
+  "consent.granted": "Consentement donné", "consent.withdrawn": "Consentement retiré", "face.enroll": "Enregistrement du visage", "voice.enrolled": "Voix enregistrée", "voice.reenrolled": "Voix remplacée", "voice.erased": "Voix effacée",
   "face.verify": "Vérification du visage", "face.requirement": "Réglage du visage",
   "auth.password_changed": "Mot de passe modifié", "session.revoked_others": "Autres sessions fermées", "feedback.added": "Retour envoyé",
 };

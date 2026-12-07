@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 import { useAccounts, useApprovals, useBillers, useFamily, useNotifications, useRefreshAll, useTransactions, useUpcomingBills } from "@/api/queries";
 import { AvatarDot } from "@/features/avatar/AvatarDot";
 import { ApprovalCard } from "@/features/family/ApprovalCard";
+import { UI } from "@/features/tour/content";
 import { SpendingChart } from "@/features/wallet/SpendingChart";
 import { TransactionRow } from "@/features/wallet/TransactionRow";
 import { billerIcon } from "@/features/wallet/labels";
@@ -83,6 +84,7 @@ export default function Home() {
       <View style={{ paddingHorizontal: 18, width: "100%", maxWidth: 520, alignSelf: "center" }}>
         <ListItem left={<AvatarDot name={me.display_name} appearance={me.avatar} size={52} />} title="Demande à ton CreDo"
           subtitle="Parle ou écris : solde, dépenses, factures, envois." onPress={() => router.push("/assistant")} />
+        <ListItem icon="help" title={UI.entry} subtitle={UI.entrySubtitle} onPress={() => router.push("/discover")} />
         <Row gap={8} style={{ marginBottom: 14 }}>
           <Button label="Épargne" icon="wallet" variant="soft" small style={{ flex: 1 }} onPress={() => router.push("/savings")} />
           <Button label="Analyses" icon="eye" variant="soft" small style={{ flex: 1 }} onPress={() => router.push("/insights")} />

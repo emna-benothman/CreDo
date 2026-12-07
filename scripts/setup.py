@@ -38,6 +38,8 @@ def main():
     for command in (["migrate", "-v", "0"], ["fetch_face_models"], ["fetch_avatar_assets"], ["seed_demo"]):
         run(PYTHON, "-X", "utf8", "manage.py", *command, cwd=SERVER)
 
+    # Small (27 MB) and always needed: the voice enrolment of sign-up and the speaker check of the assistant.
+    run(sys.executable, "-X", "utf8", ROOT / "scripts" / "fetch_models.py", "speaker")
     if "--no-voice" not in sys.argv:
         run(sys.executable, "-X", "utf8", ROOT / "scripts" / "fetch_models.py", "speech")
     if "--llm" in sys.argv:

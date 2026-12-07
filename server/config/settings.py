@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "planning",
     "assistant",
     "voice",
+    "voiceid",
 ]
 
 MIDDLEWARE = [
@@ -97,6 +98,8 @@ REST_FRAMEWORK = {
         "face": "60/min",
         "assistant": "30/min",
         "voice": "30/min",
+        "greeting": "30/min",
+        "voiceid": "60/min",
         "diagnostics": "120/min",
         "till": "120/min",
     },
@@ -149,6 +152,19 @@ VOICE_SERVICE_PUBLIC_URL = env("VOICE_SERVICE_PUBLIC_URL", "")  # e.g. wss://voi
 TTS_ENGINE = env("TTS_ENGINE", "auto")  # auto | piper | azure | none
 AZURE_SPEECH_KEY = env("AZURE_SPEECH_KEY", "")
 AZURE_SPEECH_REGION = env("AZURE_SPEECH_REGION", "")
+
+# --- speaker verification (voiceid): the assistant answers only the account's own voice ----------
+# Fernet key of the stored voice profiles. Empty: derived from FACE_TEMPLATE_KEY (see voiceid/services.py).
+VOICEID_KEY = env("VOICEID_KEY", "")
+VOICEID_MODEL = Path(os.environ.get("VOICEID_MODEL") or MODEL_DIR / "speaker" / "wespeaker_resnet34_LM.onnx")
+# Cosine similarity between a new recording and the enrolled voice. WeSpeaker ResNet34 on 10 real speakers
+# (scripts/e2e/voiceid_calibrate.py): same speaker 0.67-0.97, different speakers 0.39 at most. Keep it conservative.
+VOICEID_THRESHOLD = float(env("VOICEID_THRESHOLD", "0.55"))
+VOICEID_UNCERTAIN_MARGIN = float(env("VOICEID_UNCERTAIN_MARGIN", "0.08"))  # below threshold but this close: "try again"
+VOICEID_ENROLL_CONSISTENCY = float(env("VOICEID_ENROLL_CONSISTENCY", "0.50"))  # every sentence vs the others
+VOICEID_SENTENCES = 4
+VOICEID_MAX_FAILURES = int(env("VOICEID_MAX_FAILURES", "8"))  # refused checks in the window before a pause
+VOICEID_LOCK_MINUTES = int(env("VOICEID_LOCK_MINUTES", "10"))
 
 LOGGING = {
     "version": 1,

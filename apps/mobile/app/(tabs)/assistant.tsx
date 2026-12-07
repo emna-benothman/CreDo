@@ -14,9 +14,11 @@ import { useAvatarSpeech } from "@/features/assistant/useAvatarSpeech";
 import { useRecorder } from "@/features/assistant/useRecorder";
 import { useVoiceService } from "@/features/assistant/useVoiceService";
 import { ERROR_TEXT, SCREEN_ROUTES, type ServerMessage } from "@/features/assistant/voiceProtocol";
+import { isVoiceError, voiceErrorText } from "@/features/voiceid/messages";
 import { AvatarStage } from "@/features/avatar/AvatarStage";
 import type { StageEvent, StageHandle } from "@/features/avatar/stageTypes";
 import { useSnapshot } from "@/features/avatar/useSnapshot";
+import { useOptionalTour } from "@/features/tour/TourContext";
 import { useMe, useSession } from "@/session/SessionContext";
 import { Banner, Button, DemoBanner, Mute, Sheet, Toggle, Txt } from "@/ui/components";
 import { brand, radius, useTheme } from "@/ui/theme";
@@ -53,6 +55,9 @@ export default function Assistant() {
   const family = useFamily();
   const typing = useKeyboardOpen();
   const stage = useRef<StageHandle>(null);
+  const tour = useOptionalTour();
+  const tourRef = useRef(tour);
+  tourRef.current = tour;
   const list = useRef<React.ComponentRef<typeof FlatList<Item>>>(null);
   const composer = useRef<ComposerHandle>(null);
   // The assistant answers in Tunisian Derja; examples and the simplified typed mode follow the account language.
@@ -146,12 +151,14 @@ export default function Assistant() {
       case "error":
         settle();
         if (awaiting.current) { const key = awaiting.current; awaiting.current = null; setItems((now) => now.filter((i) => i.key !== key)); }
-        setError(ERROR_TEXT[m.code] ?? "Le service vocal a signalé une erreur. Réessayez.");
+        // A voice that is not the owner's, or no voice enrolled yet: nothing was understood or done on the server.
+        setError(voiceErrorText(m.code, me.language) ?? ERROR_TEXT[m.code] ?? "Le service vocal a signalé une erreur. Réessayez.");
+        if (m.code === "voice_enrollment_required") router.push("/voice-id" as never);
         break;
       default:
         break;
     }
-  }, [addAssistant, settle, voice]);
+  }, [addAssistant, settle, voice, me.language]);
   const service = useVoiceService(onServer);
 
   /** Why the voice service could not be used, in words; the typed simplified mode takes over. */
@@ -218,6 +225,7 @@ export default function Assistant() {
       await service.sendText(clean);
       setItems((now) => now.map((i) => (i.key === mine ? { ...i, pending: false } : i)));
       setSimplified(false);
+      tourRef.current?.noteAsked(); // the guided tour counts a question really sent as a task done
     } catch (e) {
       // The voice service is off or unreachable: the typed message goes to the simplified assistant of the backend.
       if (serviceDown(e) === "consent") { setItems((now) => now.filter((i) => i.key !== mine)); settle(); composer.current?.setText(clean); return; }
@@ -231,10 +239,12 @@ export default function Assistant() {
       setSimplified(true);
       setItems((now) => [...now.map((i) => (i.key === mine ? { ...i, pending: false } : i)),
         { key: reply.message_id, role: "assistant", text: reply.text, language: reply.language, reply }]);
+      tourRef.current?.noteAsked();
     } catch (e) {
       setItems((now) => now.filter((i) => i.key !== mine));
       setError(errorText(e));
       composer.current?.setText(clean);
+      tourRef.current?.noteAskFailed();
     } finally {
       settle();
     }
@@ -251,6 +261,8 @@ export default function Assistant() {
       if (recorder.recording) return await recorder.stop();
       // A greyed-out microphone that does nothing looks broken: say why.
       if (status.data?.voice_service === false) return setError("Le service vocal n’est pas démarré sur ce serveur : lancez scripts/serve.py (clé Gemini dans api/.env). Vous pouvez écrire votre demande.");
+      // The assistant only answers its owner's voice: no voice enrolled yet, no microphone (the server enforces it too).
+      if (!me.voice_enrolled) { setError(voiceErrorText("voice_enrollment_required", me.language) ?? null); return router.push("/voice-id" as never); }
       stopSpeaking(); // speaking to the avatar interrupts it
       Keyboard.dismiss();
       const consents = await api.get<{ results: { purpose: string; granted: boolean }[] }>("/consents");
@@ -269,6 +281,13 @@ export default function Assistant() {
   latest.current = { send, microphone, speakAnswers, language };
   speakRef.current = speakAnswers;
   const onSend = useCallback((text: string) => void latest.current.send(text), []);
+  // « Découvrir CreDo » can hand the assistant an example question: it is sent as soon as this screen is shown.
+  const pendingAsk = tour?.pendingAsk?.id;
+  useEffect(() => {
+    if (pendingAsk === undefined) return;
+    const question = tourRef.current?.takeAsk();
+    if (question) void latest.current.send(question);
+  }, [pendingAsk]);
   const onMic = useCallback(() => void latest.current.microphone(), []);
   const onReport = useCallback((item: Item) => setFeedback({ kind: "answer", ...(item.reply?.tool === "voice" ? {} : { messageId: item.reply?.message_id }), language: item.language }), []);
   const onConfirmed = useCallback((result: ConfirmResult, proposalId: string) => {

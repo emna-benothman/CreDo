@@ -19,6 +19,7 @@ api = [
     path("", include("planning.urls")),
     path("", include("assistant.urls")),
     path("", include("voice.urls")),
+    path("", include("voiceid.urls")),
 ]
 
 urlpatterns = [

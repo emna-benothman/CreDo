@@ -91,10 +91,12 @@ class Consent(UUIDModel):
     VOICE = "voice_processing"
     FEEDBACK = "feedback"
     CLOUD = "assistant_cloud"
+    SPEAKER = "speaker_profile"
     PURPOSES = [(CAMERA_QR, "Caméra pour les QR codes"), (FACE, "Analyse du visage"),
                 (VOICE, "Reconnaissance vocale (audio traité puis effacé)"),
                 (FEEDBACK, "Envoi de retours pour améliorer l'assistant"),
-                (CLOUD, "Assistant en ligne : mes messages sont envoyés à un service externe")]
+                (CLOUD, "Assistant en ligne : mes messages sont envoyés à un service externe"),
+                (SPEAKER, "Empreinte vocale : un profil chiffré de ma voix, sans enregistrement")]
     POLICY_VERSION = "2026-12-05"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="consents")

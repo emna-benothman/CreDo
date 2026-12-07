@@ -104,7 +104,7 @@ describe("enregistrement encodé (m4a du téléphone)", () => {
     const { repo } = backend({ op_epoch: () => ({ value: 0 }), account_kind: () => ({ value: "adult" }), contact_names: () => ({ items: [] }) });
     const llm: LlmClient = { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "3andek 70 DT" }] }) };
     const app = await buildApp({ repo, sessionSecret: SECRET, deviceAuth: { verify: async () => false },
-      voice: { stt: [stt], tts: null, orchestrator: new Orchestrator(llm, repo, { maxVoiceTransferMillimes: 500_000 }),
+      voice: { speaker: null, stt: [stt], tts: null, orchestrator: new Orchestrator(llm, repo, { maxVoiceTransferMillimes: 500_000 }),
         sttMinConfidence: 0.5, maxAudioBytes: 960_000, maxUtterancesPerMin: 20 } as any });
     const url = (await app.listen({ port: 0, host: "127.0.0.1" })).replace(/^http/, "ws") + "/voice";
     const ws = new WebSocket(url);

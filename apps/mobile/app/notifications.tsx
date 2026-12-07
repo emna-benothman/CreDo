@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/format";
 import { Badge, Button, Empty, ListItem, Mute, Query, Screen } from "@/ui/components";
 
 function destination(n: NotificationItem): (() => void) | undefined {
+  if (n.kind === "bill.demo_reminder") return () => router.push("/bills");
   if (n.ref_type === "transaction") return () => router.push(`/transaction/${n.ref_id}`);
   if (n.ref_type === "approval") return () => router.push("/family");
   if (n.kind.startsWith("security.")) return () => router.push("/security");

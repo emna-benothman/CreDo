@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Repo } from "./domain/repo.js";
 import { signToken, verifyToken, type DeviceAuth } from "./auth/token.js";
 import { attachVoiceSession, type VoiceDeps } from "./voice/session.js";
+import type { TtsProvider } from "./tts/provider.js";
 
 export interface FeedbackEntry {
   at: string;
@@ -24,6 +25,12 @@ export interface AppDeps {
   voice?: Omit<VoiceDeps, "authenticate">;
   devLoginUsers?: string[];   // non vide => active POST /dev/login (jamais en production)
   webRoot?: string;
+  /**
+   * Voix à la demande du backend CreDo (ex. l'accueil du parent à la connexion) : POST /internal/speak {text}.
+   * Réservé au backend, qui prouve son identité par le secret partagé ; le téléphone n'y a jamais accès, et le texte
+   * vient du backend (jamais d'un client). Les clés des voix restent dans ce service.
+   */
+  internalSpeech?: { secret: string; tts: TtsProvider | null };
   onFeedback?: (entry: FeedbackEntry) => Promise<void>;
 }
 
@@ -119,6 +126,27 @@ export async function buildApp(deps: AppDeps) {
     if (deps.onFeedback) await deps.onFeedback(entry);
     return { saved: true };
   });
+
+  if (deps.internalSpeech) {
+    const { secret, tts } = deps.internalSpeech;
+    const same = (given: unknown) => {
+      const a = Buffer.from(String(given ?? "")), b = Buffer.from(secret);
+      return a.length === b.length && timingSafeEqual(a, b);
+    };
+    app.post("/internal/speak", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+      if (secret.length < 32 || !same(req.headers["x-voice-secret"])) return reply.code(403).send({ error: "forbidden" });
+      const body = z.object({ text: z.string().trim().min(1).max(900) }).safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: "bad_request" });
+      if (!tts) return reply.code(503).send({ error: "tts_unavailable" });
+      try {
+        const audio = await tts.synthesize(body.data.text);
+        return reply.header("content-type", audio.mime).send(audio.data);
+      } catch (e) {
+        console.warn("tts (internal):", (e as Error)?.message ?? e);
+        return reply.code(502).send({ error: "tts_failed" });
+      }
+    });
+  }
 
   if (deps.voice) {
     await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });

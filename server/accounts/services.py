@@ -225,6 +225,11 @@ def login_parent(request, data):
         if session.trust == Session.QUARANTINED:
             send(user, "device.new_login", "device", device.pk,
                  {"device": device.name, "platform": device.platform})
+    # Every new parent session gets its own playful (simulated) bill reminder. Outside the transaction
+    # above and never raising: a sign-in does not depend on it. Teenagers sign in by PIN, never here.
+    from notify import greetings
+
+    greetings.start(session)
     return session, access, refresh
 
 
@@ -352,6 +357,11 @@ def withdraw_consent(user, purpose):
 
         erase_face_data(user)
         send(user, "security.settings_changed", params={"what": "face_erased"})
+    elif purpose == Consent.SPEAKER:
+        from voiceid.services import erase
+
+        erase(user)
+        send(user, "security.settings_changed", params={"what": "voice_erased"})
     elif purpose == Consent.FEEDBACK:
         user.feedback.all().delete()
     record(user, "consent.withdrawn", "privacy", user, meta={"purpose": purpose})

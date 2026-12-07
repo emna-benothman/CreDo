@@ -1,4 +1,4 @@
-/** Icon paths carried over from the team's HTML mockup (kashy/js/app.js), plus a few of the same style. */
+/** Icon paths carried over from the team's HTML mockup (design/mockup/js/app.js), plus a few of the same style. */
 import React from "react";
 import Svg, { Path } from "react-native-svg";
 

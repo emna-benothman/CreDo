@@ -52,7 +52,7 @@ def session(path, threads, arena=False):
 
 class Engines:
     def __init__(self):
-        self.voices, self.recogniser = {}, {}
+        self.voices, self.recogniser, self.speakers = {}, {}, {}
 
     def speak(self, head, _body):
         from piper_tts import PiperVoice
@@ -87,6 +87,26 @@ class Engines:
         samples = np.frombuffer(body, dtype=np.float32)
         text, logprob, silence = self.recogniser[folder].transcribe(samples, head["language"])
         return {"text": text, "avg_logprob": logprob, "no_speech_prob": silence}, b""
+
+    def speaker(self, head, body):
+        """Who is speaking: quality figures of the recording and its 256-number voice embedding.
+        The embedding is only computed when there is enough speech to embed."""
+        from voice.whisper_onnx import decode_audio
+        from voiceid import embedding
+
+        try:
+            samples = decode_audio(body)
+        except Exception:  # PyAV raises many types for unreadable input
+            return {"unreadable": True}, b""
+        quality = embedding.analyse(samples)
+        if quality["speech_seconds"] < head.get("min_speech", 0.5) or quality["seconds"] > head.get("max_seconds", 30.0):
+            return {"quality": quality, "embedded": False}, b""
+        model = head["model"]
+        if model not in self.speakers:
+            self.speakers.clear()
+            self.speakers[model] = embedding.SpeakerModel(model, head.get("threads", 2))
+        vector = self.speakers[model].embed(samples[quality["start"]:quality["end"]])
+        return {"quality": quality, "embedded": True}, vector.tobytes()
 
     # Used by the tests to prove that a stalled or crashed engine is survived.
     def test_stall(self, head, _body):

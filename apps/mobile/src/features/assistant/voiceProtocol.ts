@@ -11,7 +11,7 @@ export type ServerMessage =
   /** A spoken command that did not start with « Credo »: nothing was done. */
   | { type: "wake_missing"; turn: number; text: string }
   | { type: "interrupted"; turn: number }
-  | { type: "error"; code: string }
+  | { type: "error"; code: string; reason?: string; retryAfterSeconds?: number }
   | { type: "ui_action"; turn: number; action: UiAction }
   | { type: "timing"; turn: number };
 
