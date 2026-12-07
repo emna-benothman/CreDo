@@ -3,3 +3,6 @@
 *.png binary
 *.glb binary
 *.onnx binary
+
+# the HTML mockup is a design reference, not part of the product: leave it out of the language statistics
+design/mockup/** linguist-documentation
